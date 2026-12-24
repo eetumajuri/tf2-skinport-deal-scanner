@@ -1,0 +1,5 @@
+# Stage 1 only. More libraries (aiohttp, aiosqlite) get added in later stages
+# once the feed/payload shape is confirmed.
+python-socketio[client]==5.20.0
+msgpack==1.2.4
+python-dotenv==1.0.1
