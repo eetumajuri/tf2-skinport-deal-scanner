@@ -8,6 +8,7 @@ from scanner.classifier import (
     PROFESSIONAL_KILLSTREAK_WEAPONS,
     RARE_COLLECTIBLES,
     STRANGE_WEAPONS,
+    STRANGE_PROFESSIONAL_KILLSTREAK_WEAPONS,
     UNUSUAL_HATS,
     classify_listing,
 )
@@ -90,6 +91,30 @@ class ClassifierTests(unittest.TestCase):
         self.assertEqual(
             classify_listing(pro_killstreak_weapon),
             (PROFESSIONAL_KILLSTREAK_WEAPONS,),
+        )
+
+    def test_strange_professional_killstreak_is_a_distinct_category(self):
+        strange_pro_weapon = {
+            "appid": 440,
+            "marketHashName": "Strange Professional Killstreak Rocket Launcher",
+            "quality": "Strange",
+            "category": "Primary weapon",
+            "tags": [{"name": "Professional Killstreak"}],
+        }
+        self.assertEqual(
+            classify_listing(strange_pro_weapon),
+            (
+                STRANGE_WEAPONS,
+                PROFESSIONAL_KILLSTREAK_WEAPONS,
+                STRANGE_PROFESSIONAL_KILLSTREAK_WEAPONS,
+            ),
+        )
+        self.assertEqual(
+            classify_listing(
+                {**strange_pro_weapon, "quality": "Unique"},
+                (STRANGE_PROFESSIONAL_KILLSTREAK_WEAPONS,),
+            ),
+            (),
         )
 
     def test_rare_collectibles_require_explicit_terms(self):

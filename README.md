@@ -100,14 +100,17 @@ All settings are read from `.env`:
 | `MIN_DISCOUNT_PERCENT` | `17` | Inclusive alert threshold |
 | `MIN_SALE_PRICE` | unset | Optional inclusive minimum asking price in `CURRENCY` units |
 | `MAX_SALE_PRICE` | unset | Optional inclusive maximum asking price in `CURRENCY` units |
-| `MONITORED_CATEGORIES` | all five | Comma-separated category keys |
+| `MONITORED_CATEGORIES` | all six | Comma-separated category keys |
 | `REFERENCE_PRICE_FIELD` | `referencePrice` | `referencePrice` or `suggestedPrice` |
 | `RARE_COLLECTIBLE_TERMS` | empty | Pipe-separated item-name terms |
 | `DISCORD_WEBHOOK_URL` | required | Discord webhook; keep private |
 | `DATABASE_PATH` | `data/deals.sqlite3` | Persistent dedupe/outbox database |
 
 Supported category keys: `unusual_hats`, `australium_weapons`,
-`strange_weapons`, `professional_killstreak_weapons`, and `rare_collectibles`.
+`strange_weapons`, `professional_killstreak_weapons`,
+`strange_professional_killstreak_weapons`, and `rare_collectibles`.
+The Strange Professional Killstreak category requires both Strange quality
+and Professional Killstreak metadata on a weapon.
 `MONITORED_CATEGORIES` can disable categories without editing source.
 Price bounds apply to `salePrice`, not `referencePrice`; leave them blank for
 no absolute price filter. Edit `.env` and restart the scanner to apply changes.

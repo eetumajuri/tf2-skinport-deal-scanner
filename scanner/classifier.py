@@ -7,6 +7,9 @@ UNUSUAL_HATS = "unusual_hats"
 AUSTRALIUM_WEAPONS = "australium_weapons"
 STRANGE_WEAPONS = "strange_weapons"
 PROFESSIONAL_KILLSTREAK_WEAPONS = "professional_killstreak_weapons"
+STRANGE_PROFESSIONAL_KILLSTREAK_WEAPONS = (
+    "strange_professional_killstreak_weapons"
+)
 RARE_COLLECTIBLES = "rare_collectibles"
 
 DEFAULT_MONITORED_CATEGORIES = (
@@ -14,6 +17,7 @@ DEFAULT_MONITORED_CATEGORIES = (
     AUSTRALIUM_WEAPONS,
     STRANGE_WEAPONS,
     PROFESSIONAL_KILLSTREAK_WEAPONS,
+    STRANGE_PROFESSIONAL_KILLSTREAK_WEAPONS,
     RARE_COLLECTIBLES,
 )
 
@@ -118,6 +122,13 @@ def classify_listing(
         elif (
             category == PROFESSIONAL_KILLSTREAK_WEAPONS
             and is_weapon
+            and "professional killstreak" in normalized_text
+        ):
+            matches.append(category)
+        elif (
+            category == STRANGE_PROFESSIONAL_KILLSTREAK_WEAPONS
+            and is_weapon
+            and quality_is_strange
             and "professional killstreak" in normalized_text
         ):
             matches.append(category)
