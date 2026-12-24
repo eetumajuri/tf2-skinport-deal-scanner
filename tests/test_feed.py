@@ -14,6 +14,8 @@ class FeedTests(unittest.IsolatedAsyncioTestCase):
             currency="EUR",
             locale="en",
             minimum_discount=Decimal("17"),
+            minimum_sale_price=None,
+            maximum_sale_price=None,
             monitored_categories=("strange_weapons",),
             rare_collectible_terms=(),
             discord_webhook_url="https://discord.com/api/webhooks/test/token",

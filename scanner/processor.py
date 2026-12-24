@@ -9,7 +9,7 @@ from typing import Any
 from config import Config
 from database.storage import DealStore
 from scanner.classifier import classify_listing
-from scanner.discount import discount_percentage
+from scanner.discount import discount_percentage, price_from_cents
 from scanner.parser import ListingParseError, parse_listing
 
 log = logging.getLogger(__name__)
@@ -101,6 +101,28 @@ class ListingProcessor:
             )
             return
         self.stats.matching_items += 1
+
+        if (
+            self._config.minimum_sale_price is not None
+            or self._config.maximum_sale_price is not None
+        ):
+            sale_price_units = price_from_cents(listing.sale_price)
+            if sale_price_units is None:
+                log.warning(
+                    "Invalid sale price for %s; skipping configured price limits.",
+                    listing.name,
+                )
+                return
+            if (
+                self._config.minimum_sale_price is not None
+                and sale_price_units < self._config.minimum_sale_price
+            ):
+                return
+            if (
+                self._config.maximum_sale_price is not None
+                and sale_price_units > self._config.maximum_sale_price
+            ):
+                return
 
         discount = discount_percentage(listing.sale_price, listing.reference_price)
         if discount is None:

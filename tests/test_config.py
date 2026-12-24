@@ -1,5 +1,6 @@
 import os
 import unittest
+from decimal import Decimal
 from unittest.mock import patch
 
 from config import Config, ConfigError
@@ -16,6 +17,8 @@ class ConfigTests(unittest.TestCase):
 
         self.assertEqual(config.app_id, 440)
         self.assertEqual(str(config.minimum_discount), "17")
+        self.assertIsNone(config.minimum_sale_price)
+        self.assertIsNone(config.maximum_sale_price)
         self.assertEqual(config.reference_price_field, "referencePrice")
         self.assertEqual(config.rare_collectible_terms, ())
 
@@ -40,6 +43,33 @@ class ConfigTests(unittest.TestCase):
             config.rare_collectible_terms,
             ("Golden Frying Pan", "Australium"),
         )
+
+    @patch("config.load_dotenv")
+    def test_reads_price_bounds_and_rejects_reversed_range(self, _load_dotenv):
+        with patch.dict(
+            os.environ,
+            {
+                "DISCORD_WEBHOOK_URL": WEBHOOK,
+                "MIN_SALE_PRICE": "5.50",
+                "MAX_SALE_PRICE": "50",
+            },
+            clear=True,
+        ):
+            config = Config.from_environment()
+        self.assertEqual(config.minimum_sale_price, Decimal("5.50"))
+        self.assertEqual(config.maximum_sale_price, Decimal("50"))
+
+        with patch.dict(
+            os.environ,
+            {
+                "DISCORD_WEBHOOK_URL": WEBHOOK,
+                "MIN_SALE_PRICE": "50",
+                "MAX_SALE_PRICE": "5",
+            },
+            clear=True,
+        ):
+            with self.assertRaises(ConfigError):
+                Config.from_environment()
 
         with patch.dict(
             os.environ,

@@ -62,6 +62,9 @@ python -m unittest discover -s tests -v
 ## Deal rules and current evidence
 
 - Minimum discount defaults to **17% inclusive**.
+- Optional `MIN_SALE_PRICE` and `MAX_SALE_PRICE` filter the listing's asking
+  price in the configured currency (for example, `MAX_SALE_PRICE=50` for
+  €50 when `CURRENCY=EUR`). Both limits are inclusive and unset by default.
 - The default reference field is `referencePrice`; `suggestedPrice` can be
   selected with `REFERENCE_PRICE_FIELD`. `referencePrice` appeared in the
   uploaded TF2 capture, but it has not yet been confirmed against the site's
@@ -95,6 +98,8 @@ All settings are read from `.env`:
 | `CURRENCY` | `EUR` | Feed currency |
 | `LOCALE` | `en` | Feed locale |
 | `MIN_DISCOUNT_PERCENT` | `17` | Inclusive alert threshold |
+| `MIN_SALE_PRICE` | unset | Optional inclusive minimum asking price in `CURRENCY` units |
+| `MAX_SALE_PRICE` | unset | Optional inclusive maximum asking price in `CURRENCY` units |
 | `MONITORED_CATEGORIES` | all five | Comma-separated category keys |
 | `REFERENCE_PRICE_FIELD` | `referencePrice` | `referencePrice` or `suggestedPrice` |
 | `RARE_COLLECTIBLE_TERMS` | empty | Pipe-separated item-name terms |
@@ -104,6 +109,8 @@ All settings are read from `.env`:
 Supported category keys: `unusual_hats`, `australium_weapons`,
 `strange_weapons`, `professional_killstreak_weapons`, and `rare_collectibles`.
 `MONITORED_CATEGORIES` can disable categories without editing source.
+Price bounds apply to `salePrice`, not `referencePrice`; leave them blank for
+no absolute price filter. Edit `.env` and restart the scanner to apply changes.
 
 The SQLite database prevents duplicate alerts across restarts. Discord
 delivery uses bounded retries and honors webhook rate-limit delays. Failed

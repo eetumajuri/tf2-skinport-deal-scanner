@@ -44,6 +44,8 @@ class Config:
     currency: str
     locale: str
     minimum_discount: Decimal
+    minimum_sale_price: Decimal | None
+    maximum_sale_price: Decimal | None
     monitored_categories: tuple[str, ...]
     rare_collectible_terms: tuple[str, ...]
     discord_webhook_url: str
@@ -64,6 +66,14 @@ class Config:
             raise ConfigError("MIN_DISCOUNT_PERCENT must be a number.") from exc
         if not minimum_discount.is_finite() or not 0 <= minimum_discount <= 100:
             raise ConfigError("MIN_DISCOUNT_PERCENT must be between 0 and 100.")
+        minimum_sale_price = _read_optional_decimal("MIN_SALE_PRICE")
+        maximum_sale_price = _read_optional_decimal("MAX_SALE_PRICE")
+        if (
+            minimum_sale_price is not None
+            and maximum_sale_price is not None
+            and minimum_sale_price > maximum_sale_price
+        ):
+            raise ConfigError("MIN_SALE_PRICE cannot exceed MAX_SALE_PRICE.")
 
         categories = _read_csv(
             "MONITORED_CATEGORIES",
@@ -111,6 +121,8 @@ class Config:
             currency=currency,
             locale=locale,
             minimum_discount=minimum_discount,
+            minimum_sale_price=minimum_sale_price,
+            maximum_sale_price=maximum_sale_price,
             monitored_categories=categories,
             rare_collectible_terms=rare_terms,
             discord_webhook_url=webhook,
@@ -124,6 +136,19 @@ def _read_int(name: str, default: int) -> int:
         return int(os.getenv(name, str(default)))
     except ValueError as exc:
         raise ConfigError(f"{name} must be an integer.") from exc
+
+
+def _read_optional_decimal(name: str) -> Decimal | None:
+    value = os.getenv(name, "").strip()
+    if not value:
+        return None
+    try:
+        number = Decimal(value)
+    except InvalidOperation as exc:
+        raise ConfigError(f"{name} must be a number.") from exc
+    if not number.is_finite() or number < 0:
+        raise ConfigError(f"{name} must be a non-negative number.")
+    return number
 
 
 def _read_csv(name: str, default: str) -> tuple[str, ...]:

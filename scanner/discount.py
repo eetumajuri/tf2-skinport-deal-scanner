@@ -32,6 +32,14 @@ def meets_discount_threshold(
     )
 
 
+def price_from_cents(price: Any) -> Decimal | None:
+    """Convert a valid non-negative feed price from cents to currency units."""
+    cents = _as_decimal(price)
+    if cents is None or cents < 0:
+        return None
+    return cents / Decimal(100)
+
+
 def _as_decimal(value: Any) -> Decimal | None:
     if isinstance(value, bool) or value is None:
         return None

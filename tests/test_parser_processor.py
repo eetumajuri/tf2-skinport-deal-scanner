@@ -13,12 +13,17 @@ from scanner.processor import ListingProcessor, ScannerStats
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "tf2_strange_australium_listed.json"
 
 
-def scanner_config() -> Config:
+def scanner_config(
+    minimum_sale_price=None,
+    maximum_sale_price=None,
+) -> Config:
     return Config(
         app_id=440,
         currency="EUR",
         locale="en",
         minimum_discount=Decimal("17"),
+        minimum_sale_price=minimum_sale_price,
+        maximum_sale_price=maximum_sale_price,
         monitored_categories=("australium_weapons", "strange_weapons"),
         rare_collectible_terms=(),
         discord_webhook_url="https://discord.com/api/webhooks/test/token",
@@ -141,4 +146,45 @@ class ProcessorTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(notifications.qsize(), 0)
         self.assertEqual(stats.deals_found, 0)
+        store.close()
+
+    async def test_sale_price_bounds_are_in_currency_units_and_inclusive(self):
+        store = DealStore(":memory:")
+        notifications = asyncio.Queue()
+        stats = ScannerStats()
+        config = scanner_config(
+            minimum_sale_price=Decimal("80"),
+            maximum_sale_price=Decimal("83"),
+        )
+        processor = ListingProcessor(config, store, notifications, stats)
+        listing = {
+            "appid": 440,
+            "productId": 780,
+            "marketHashName": "Strange Australium Black Box",
+            "category": "Primary weapon",
+            "quality": "Strange",
+            "salePrice": 8300,
+            "referencePrice": 10000,
+        }
+
+        await processor.handle_feed_message(
+            {"eventType": "listed", "sales": [listing]}
+        )
+        await processor.handle_feed_message(
+            {
+                "eventType": "listed",
+                "sales": [
+                    {**listing, "productId": 781, "salePrice": 8000},
+                    {
+                        **listing,
+                        "productId": 782,
+                        "salePrice": 8400,
+                        "referencePrice": 20000,
+                    },
+                ],
+            }
+        )
+
+        self.assertEqual(stats.deals_found, 2)
+        self.assertEqual(notifications.qsize(), 2)
         store.close()

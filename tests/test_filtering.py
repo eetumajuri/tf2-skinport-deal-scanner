@@ -11,7 +11,11 @@ from scanner.classifier import (
     UNUSUAL_HATS,
     classify_listing,
 )
-from scanner.discount import discount_percentage, meets_discount_threshold
+from scanner.discount import (
+    discount_percentage,
+    meets_discount_threshold,
+    price_from_cents,
+)
 
 
 class ClassifierTests(unittest.TestCase):
@@ -112,6 +116,10 @@ class DiscountTests(unittest.TestCase):
     def test_threshold_is_inclusive(self):
         self.assertTrue(meets_discount_threshold(820, 1000, 18))
         self.assertFalse(meets_discount_threshold(821, 1000, 18))
+
+    def test_converts_cent_prices_for_absolute_price_filters(self):
+        self.assertEqual(price_from_cents(8300), Decimal("83"))
+        self.assertIsNone(price_from_cents("invalid"))
 
     def test_missing_zero_or_invalid_reference_is_not_a_discount(self):
         for price in (None, 0, "invalid", float("nan")):
