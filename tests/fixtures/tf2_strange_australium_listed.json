@@ -1,0 +1,26 @@
+{
+  "eventType": "listed",
+  "sales": [
+    {
+      "appid": 440,
+      "marketHashName": "Strange Australium Black Box",
+      "name": "Strange Australium Black Box",
+      "title": "Primary weapon",
+      "text": "Level 5 Rocket Launcher",
+      "category": "Primary weapon",
+      "quality": "Strange",
+      "version": "default",
+      "suggestedPrice": 2513,
+      "referencePrice": 2992,
+      "salePrice": 3016,
+      "currency": "EUR",
+      "url": "strange-australium-black-box",
+      "tags": [
+        {"name": "Class", "filter_type": null, "filter_id": null},
+        {"name": "Soldier", "filter_type": null, "filter_id": null},
+        {"name": "Strange", "filter_type": "quality", "filter_id": "10"},
+        {"name": "Primary weapon", "filter_type": "cat", "filter_id": null}
+      ]
+    }
+  ]
+}

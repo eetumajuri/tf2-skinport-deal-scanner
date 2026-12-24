@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 import unittest
 from decimal import Decimal
 
@@ -24,6 +26,16 @@ class ClassifierTests(unittest.TestCase):
     def test_detects_both_confirmed_matches_once(self):
         self.assertEqual(
             classify_listing(self.black_box),
+            (AUSTRALIUM_WEAPONS, STRANGE_WEAPONS),
+        )
+
+    def test_classifies_sanitized_real_feed_capture(self):
+        fixture_path = Path(__file__).parent / "fixtures" / "tf2_strange_australium_listed.json"
+        capture = json.loads(fixture_path.read_text(encoding="utf-8"))
+        self.assertEqual(capture["eventType"], "listed")
+        self.assertEqual(len(capture["sales"]), 1)
+        self.assertEqual(
+            classify_listing(capture["sales"][0]),
             (AUSTRALIUM_WEAPONS, STRANGE_WEAPONS),
         )
 

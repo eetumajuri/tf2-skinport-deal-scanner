@@ -3,6 +3,19 @@
 This prototype contains only deterministic classification and discount
 helpers. It does not connect to the feed or send Discord notifications yet.
 
+## Captured feed evidence
+
+The uploaded capture includes a TF2 (`appid=440`) `listed` event for a
+Strange Australium Black Box and TF2 `sold` events for other items. This
+confirms TF2 listings were delivered by the feed during that capture, but does
+not establish feed availability or reliability over time. The sanitized
+listed payload is kept in `tests/fixtures/`; account and asset identifiers
+were omitted.
+
+The capture does not include an Unusual hat or a Professional Killstreak
+weapon, so those category rules remain unimplemented. It also contains no
+website discount badge to validate `referencePrice`.
+
 Currently implemented categories:
 
 - Australium Weapons: TF2 listing whose observed weapon-slot `category`
