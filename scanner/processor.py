@@ -87,6 +87,18 @@ class ListingProcessor:
             self._config.rare_collectible_terms,
         )
         if not categories:
+            log.info(
+                "Unmatched TF2 listing: name=%r slot=%r quality=%r tags=%s "
+                "salePrice=%r %s %s=%r",
+                listing.name,
+                listing.category,
+                listing.quality,
+                _tag_names(listing.raw),
+                listing.sale_price,
+                listing.currency,
+                self._config.reference_price_field,
+                listing.reference_price,
+            )
             return
         self.stats.matching_items += 1
 
@@ -98,6 +110,14 @@ class ListingProcessor:
             )
             return
         if discount < self._config.minimum_discount:
+            log.info(
+                "Matched TF2 listing below threshold: name=%r categories=%s "
+                "discount=%.1f%% threshold=%.1f%%",
+                listing.name,
+                ", ".join(categories),
+                discount,
+                self._config.minimum_discount,
+            )
             return
 
         detected_at = datetime.now(timezone.utc).isoformat()
@@ -144,3 +164,15 @@ class ListingProcessor:
             discount,
             self._config.reference_price_field,
         )
+
+
+def _tag_names(listing: Mapping) -> tuple[str, ...]:
+    tags = listing.get("tags")
+    if not isinstance(tags, list):
+        return ()
+    return tuple(
+        name
+        for tag in tags
+        if isinstance(tag, Mapping)
+        and isinstance((name := tag.get("name")), str)
+    )
