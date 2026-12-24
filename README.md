@@ -1,8 +1,7 @@
 # TF2 Skinport scanner
 
-The `main/` directory contains the Stage 1 Live Sale Feed probe and the
-current filtering prototype. The probe connects to Skinport and records raw
-feed messages locally; it does not yet detect deals or send Discord alerts.
+This repository currently contains deterministic filtering and discount
+helpers. It does not yet connect to the Live Sale Feed or send Discord alerts.
 
 ## Captured feed evidence
 
@@ -10,7 +9,7 @@ The uploaded capture includes a TF2 (`appid=440`) `listed` event for a
 Strange Australium Black Box and TF2 `sold` events for other items. This
 confirms TF2 listings were delivered by the feed during that capture, but
 does not establish feed availability or reliability over time. The sanitized
-listed payload is kept in `main/tests/fixtures/`; account and asset
+listed payload is kept in `tests/fixtures/`; account and asset
 identifiers were omitted.
 
 The capture does not include an Unusual hat or a Professional Killstreak
@@ -37,11 +36,5 @@ both prices use the same unit.
 ## Run
 
 ```sh
-cd main
-python -m pip install -r requirements.txt
-python main.py --appid 440 --max-messages 10
 python -m unittest discover -s tests -v
 ```
-
-The probe appends raw captures under `main/captured_payloads/`. Review and
-sanitize captures before sharing them; this directory is git-ignored.
