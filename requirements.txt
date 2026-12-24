@@ -1,0 +1,4 @@
+python-socketio[client]==5.20.0
+msgpack==1.2.4
+python-dotenv==1.0.1
+aiohttp>=3.9,<4

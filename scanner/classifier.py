@@ -17,23 +17,60 @@ DEFAULT_MONITORED_CATEGORIES = (
     RARE_COLLECTIBLES,
 )
 
-_IMPLEMENTED_CATEGORIES = frozenset({AUSTRALIUM_WEAPONS, STRANGE_WEAPONS})
+_IMPLEMENTED_CATEGORIES = frozenset(DEFAULT_MONITORED_CATEGORIES)
 
 
 def _is_weapon(listing: Mapping) -> bool:
-    category = listing.get("category")
-    return isinstance(category, str) and "weapon" in category.casefold()
+    slots = _slot_values(listing)
+    return any("weapon" in slot for slot in slots)
+
+
+def _slot_values(listing: Mapping) -> tuple[str, ...]:
+    values = [
+        listing.get("category"),
+        listing.get("title"),
+    ]
+    values.extend(_tag_names(listing, "cat"))
+    return tuple(value.casefold() for value in values if isinstance(value, str))
+
+
+def _tag_names(listing: Mapping, filter_type: str | None = None) -> tuple[str, ...]:
+    tags = listing.get("tags")
+    if not isinstance(tags, Sequence) or isinstance(tags, (str, bytes)):
+        return ()
+    names = []
+    for tag in tags:
+        if not isinstance(tag, Mapping):
+            continue
+        name = tag.get("name")
+        if not isinstance(name, str):
+            continue
+        if filter_type is None or tag.get("filter_type") == filter_type:
+            names.append(name)
+    return tuple(names)
+
+
+def _has_quality(listing: Mapping, quality: str) -> bool:
+    top_level = listing.get("quality")
+    if isinstance(top_level, str) and top_level.casefold() == quality:
+        return True
+    return any(
+        name.casefold() == quality
+        for name in _tag_names(listing, "quality")
+    )
 
 
 def classify_listing(
     listing: Mapping,
     monitored_categories: Sequence[str] = DEFAULT_MONITORED_CATEGORIES,
+    rare_collectible_terms: Sequence[str] = (),
 ) -> tuple[str, ...]:
-    """Return matching implemented categories, without duplicate matches.
+    """Return deterministic category matches, without duplicates.
 
-    The feed sample showed ``appid``, ``marketHashName``, ``quality`` and a
-    weapon-slot ``category``. Australium is currently identified by its name
-    because no dedicated attribute was present in that sample.
+    Strange and Australium rules use fields observed in the supplied TF2
+    capture. Unusual and Professional Killstreak rules are conservative
+    metadata/name heuristics pending representative captures. Rare
+    Collectibles requires explicit configured name terms.
     """
     appid = listing.get("appid")
     if str(appid) != "440":
@@ -46,15 +83,48 @@ def classify_listing(
         name = ""
 
     is_weapon = _is_weapon(listing)
-    quality = listing.get("quality")
-    quality_is_strange = isinstance(quality, str) and quality.casefold() == "strange"
+    text_fields = [
+        listing.get(field)
+        for field in (
+            "marketHashName",
+            "name",
+            "title",
+            "text",
+            "type",
+            "version",
+            "versionType",
+            "subCategory",
+        )
+    ]
+    text_fields.extend(_tag_names(listing))
+    normalized_text = " ".join(
+        value.casefold() for value in text_fields if isinstance(value, str)
+    )
+    slot_text = " ".join(_slot_values(listing))
+    quality_is_strange = _has_quality(listing, "strange")
+    quality_is_unusual = _has_quality(listing, "unusual")
+    is_hat_or_cosmetic = "hat" in slot_text or "cosmetic" in slot_text
 
     matches = []
     for category in dict.fromkeys(monitored_categories):
-        if category not in _IMPLEMENTED_CATEGORIES or not is_weapon:
+        if category not in _IMPLEMENTED_CATEGORIES:
             continue
-        if category == AUSTRALIUM_WEAPONS and "australium" in name.casefold():
+        if category == UNUSUAL_HATS and quality_is_unusual and is_hat_or_cosmetic:
             matches.append(category)
-        elif category == STRANGE_WEAPONS and quality_is_strange:
+        elif category == AUSTRALIUM_WEAPONS and is_weapon and "australium" in name.casefold():
+            matches.append(category)
+        elif category == STRANGE_WEAPONS and is_weapon and quality_is_strange:
+            matches.append(category)
+        elif (
+            category == PROFESSIONAL_KILLSTREAK_WEAPONS
+            and is_weapon
+            and "professional killstreak" in normalized_text
+        ):
+            matches.append(category)
+        elif category == RARE_COLLECTIBLES and any(
+            term.casefold() in name.casefold()
+            for term in rare_collectible_terms
+            if term.strip()
+        ):
             matches.append(category)
     return tuple(matches)

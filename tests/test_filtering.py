@@ -1,7 +1,7 @@
 import json
-from pathlib import Path
 import unittest
 from decimal import Decimal
+from pathlib import Path
 
 from scanner.classifier import (
     AUSTRALIUM_WEAPONS,
@@ -46,12 +46,12 @@ class ClassifierTests(unittest.TestCase):
             (),
         )
 
-    def test_unimplemented_categories_do_not_match_by_guess(self):
+    def test_categories_need_their_metadata_or_explicit_terms(self):
         listing = {
             "appid": 440,
             "marketHashName": "Unusual Team Captain",
             "quality": "Unusual",
-            "category": "Hat",
+            "category": "Tool",
         }
         self.assertEqual(
             classify_listing(
@@ -63,6 +63,45 @@ class ClassifierTests(unittest.TestCase):
                 ),
             ),
             (),
+        )
+
+    def test_unusual_and_professional_killstreak_heuristics(self):
+        unusual_hat = {
+            "appid": 440,
+            "marketHashName": "Unusual Team Captain",
+            "quality": None,
+            "category": "Hat",
+            "tags": [{"name": "Unusual", "filter_type": "quality"}],
+        }
+        pro_killstreak_weapon = {
+            "appid": 440,
+            "marketHashName": "Professional Killstreak Rocket Launcher",
+            "category": "Primary weapon",
+            "tags": [{"name": "Professional Killstreak"}],
+        }
+        self.assertEqual(
+            classify_listing(unusual_hat),
+            (UNUSUAL_HATS,),
+        )
+        self.assertEqual(
+            classify_listing(pro_killstreak_weapon),
+            (PROFESSIONAL_KILLSTREAK_WEAPONS,),
+        )
+
+    def test_rare_collectibles_require_explicit_terms(self):
+        collectible = {
+            "appid": 440,
+            "marketHashName": "Golden Frying Pan",
+            "category": "Melee weapon",
+        }
+        self.assertEqual(classify_listing(collectible), ())
+        self.assertEqual(
+            classify_listing(
+                collectible,
+                (RARE_COLLECTIBLES,),
+                ("Golden Frying Pan",),
+            ),
+            (RARE_COLLECTIBLES,),
         )
 
 

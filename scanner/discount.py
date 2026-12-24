@@ -24,7 +24,12 @@ def meets_discount_threshold(
 ) -> bool:
     discount = discount_percentage(sale_price, reference_price)
     threshold = _as_decimal(minimum_discount)
-    return discount is not None and threshold is not None and discount >= threshold
+    return (
+        discount is not None
+        and threshold is not None
+        and threshold >= 0
+        and discount >= threshold
+    )
 
 
 def _as_decimal(value: Any) -> Decimal | None:
