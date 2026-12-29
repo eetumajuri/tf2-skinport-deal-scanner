@@ -26,12 +26,21 @@ class DealStore:
                 currency TEXT NOT NULL,
                 listing_url TEXT,
                 detected_at TEXT NOT NULL,
+                profitability_json TEXT,
                 notification_status TEXT NOT NULL DEFAULT 'pending',
                 attempts INTEGER NOT NULL DEFAULT 0,
                 last_error TEXT
             )
             """
         )
+        columns = {
+            row["name"]
+            for row in self._connection.execute("PRAGMA table_info(deals)")
+        }
+        if "profitability_json" not in columns:
+            self._connection.execute(
+                "ALTER TABLE deals ADD COLUMN profitability_json TEXT"
+            )
         self._connection.commit()
 
     def reserve(
@@ -79,8 +88,23 @@ class DealStore:
         for row in rows:
             deal = dict(row)
             deal["categories"] = json.loads(deal.pop("categories_json"))
+            raw_profitability = deal.pop("profitability_json")
+            deal["profitability"] = (
+                json.loads(raw_profitability) if raw_profitability else None
+            )
             result.append(deal)
         return result
+
+    def save_profitability(
+        self,
+        listing_id: str,
+        profitability: dict[str, str | None],
+    ) -> None:
+        self._connection.execute(
+            "UPDATE deals SET profitability_json = ? WHERE listing_id = ?",
+            (json.dumps(profitability), listing_id),
+        )
+        self._connection.commit()
 
     def mark_notified(self, listing_id: str) -> None:
         self._connection.execute(

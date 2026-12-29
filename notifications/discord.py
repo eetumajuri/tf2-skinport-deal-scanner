@@ -102,6 +102,17 @@ def _embed_payload(deal: Mapping) -> dict:
         {"name": "Reference price", "value": reference, "inline": True},
         {"name": "Discount", "value": discount_text, "inline": True},
     ]
+    profitability = deal.get("profitability")
+    if isinstance(profitability, Mapping):
+        fields.extend(_profitability_fields(profitability))
+    elif profitability is None:
+        fields.append(
+            {
+                "name": "Key resale estimate",
+                "value": "Unavailable (market data or Mannco.store API token missing).",
+                "inline": False,
+            }
+        )
     embed = {
         "title": str(deal.get("item_name", "TF2 listing"))[:256],
         "description": (
@@ -110,13 +121,65 @@ def _embed_payload(deal: Mapping) -> dict:
         ),
         "color": 0x2ECC71,
         "fields": fields,
-        "footer": {"text": "Discount is calculated from the configured reference-price field."},
+        "footer": {
+            "text": (
+                "Profit estimates use PriceDB and Mannco.store; 5% Mannco.store "
+                "seller fee included, $1 withdrawal fee excluded. Prices can change."
+            )
+        },
     }
     if isinstance(deal.get("listing_url"), str):
         embed["url"] = deal["listing_url"]
     if isinstance(detected_at, str):
         embed["timestamp"] = detected_at
     return {"username": "TF2 Skinport Scanner", "embeds": [embed]}
+
+
+def _profitability_fields(profitability: Mapping) -> list[dict]:
+    key_price = _usd(profitability.get("key_price_usd"))
+    price_in_keys = _decimal(profitability.get("price_in_keys"))
+    if key_price is None or price_in_keys is None:
+        return [
+            {
+                "name": "Key resale estimate",
+                "value": "Unavailable (market price data is incomplete).",
+                "inline": False,
+            }
+        ]
+
+    fields = [
+        {
+            "name": "Skinport cost / key (Mannco.store)",
+            "value": (
+                f"{_usd(profitability.get('purchase_price_usd'))} / {key_price} "
+                f"= {price_in_keys:.2f} keys"
+            ),
+            "inline": False,
+        }
+    ]
+    scenarios = (
+        ("buy", "PriceDB buy price (conservative)"),
+        ("sell", "PriceDB sell price (indicative)"),
+    )
+    for side, label in scenarios:
+        keys = _decimal(profitability.get(f"{side}_order_keys"))
+        net = _usd(profitability.get(f"{side}_order_net_usd"))
+        profit = _decimal(profitability.get(f"{side}_order_profit_usd"))
+        if keys is None or net is None or profit is None:
+            value = "No valid PriceDB quote."
+        else:
+            sign = "+" if profit >= 0 else "−"
+            value = (
+                f"{keys:.2f} keys → {net} net "
+                f"(profit/loss: {sign}{_usd(abs(profit))})"
+            )
+        fields.append({"name": label, "value": value, "inline": False})
+    return fields
+
+
+def _usd(value: object) -> str:
+    amount = _decimal(value)
+    return "Unavailable" if amount is None else f"${amount:,.2f}"
 
 
 def _format_price(value: object, currency: object) -> str:

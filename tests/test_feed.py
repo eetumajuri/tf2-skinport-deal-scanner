@@ -21,6 +21,7 @@ class FeedTests(unittest.IsolatedAsyncioTestCase):
             discord_webhook_url="https://discord.com/api/webhooks/test/token",
             database_path=":memory:",
             reference_price_field="referencePrice",
+            mannco_store_api_token=None,
         )
         with patch("scanner.feed.socketio.AsyncClient") as client_factory:
             client = client_factory.return_value

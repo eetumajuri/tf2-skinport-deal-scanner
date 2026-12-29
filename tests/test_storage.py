@@ -29,6 +29,14 @@ class DealStoreTests(unittest.TestCase):
             pending = reopened.pending()
             self.assertEqual(len(pending), 1)
             self.assertEqual(pending[0]["categories"], list(deal["categories"]))
+            reopened.save_profitability(
+                deal["listing_id"],
+                {"buy_order_profit_usd": "-5.00"},
+            )
+            self.assertEqual(
+                reopened.pending()[0]["profitability"],
+                {"buy_order_profit_usd": "-5.00"},
+            )
             reopened.close()
 
 

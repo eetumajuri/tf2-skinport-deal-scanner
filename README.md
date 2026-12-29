@@ -3,8 +3,8 @@
 A Python scanner designed to surface potentially underpriced TF2 listings
 from Skinport's live sale feed. It applies deterministic category and discount
 rules, persists qualifying deals in SQLite, and sends Discord webhook embeds.
-It never buys items; verify the live listing and reference price before making
-your own purchase decision.
+It does not add listings to a Skinport cart or check out; verify live listings
+and estimates before making your own purchase decision.
 
 The scanner is intended to help find potential deals, not guarantee profit.
 Listings can sell before a notification is read, category matching can be
@@ -52,6 +52,15 @@ The scanner subscribes to `saleFeed` for app ID 440 using the documented
 and re-sends `saleFeedJoin` after reconnecting.
 It processes only `listed` events; `sold` events are counted but do not alert.
 No REST requests are made in the listing path.
+
+For qualifying deals, the notification worker looks up the exact item and
+Mann Co. Supply Crate Key in PriceDB, fetches the key's current Mannco.store
+lowest sale price, and converts the Skinport price to USD using a published FX
+rate when needed. It reports the PriceDB buy-price scenario (more conservative)
+and sell-price scenario (indicative, not guaranteed to fill), after Mannco.store's
+5% selling fee. The $1 withdrawal fee is intentionally excluded. Price data is
+cached briefly and saved with pending notifications; an unavailable quote does
+not suppress a deal alert.
 
 Run the unit tests with:
 
@@ -104,6 +113,7 @@ All settings are read from `.env`:
 | `REFERENCE_PRICE_FIELD` | `referencePrice` | `referencePrice` or `suggestedPrice` |
 | `RARE_COLLECTIBLE_TERMS` | empty | Pipe-separated item-name terms |
 | `DISCORD_WEBHOOK_URL` | required | Discord webhook; keep private |
+| `MANNCO_STORE_API_TOKEN` | unset | Mannco.store API token; required for key-resale estimates |
 | `DATABASE_PATH` | `data/deals.sqlite3` | Persistent dedupe/outbox database |
 
 Supported category keys: `unusual_hats`, `australium_weapons`,
@@ -122,3 +132,7 @@ they do not stop feed reception. Logs include connection state and listing,
 match, deal, duplicate, notification, and last-received counters.
 
 Keep `.env` and captured raw feed dumps private; both are excluded from Git.
+Profit estimates need a Mannco.store API token with item-pricing access. Add it
+as `MANNCO_STORE_API_TOKEN` in `.env`; do not share or commit it. The calculator
+requires an exact PriceDB item-name match, and missing/out-of-date market data
+is reported as unavailable rather than treated as profit.

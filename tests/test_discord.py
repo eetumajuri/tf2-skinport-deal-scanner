@@ -35,6 +35,17 @@ class DiscordNotifierTests(unittest.IsolatedAsyncioTestCase):
                 "currency": "EUR",
                 "listing_url": "https://skinport.com/item/strange-australium-black-box",
                 "detected_at": "2026-12-24T15:00:00+00:00",
+                "profitability": {
+                    "purchase_price_usd": "100",
+                    "key_price_usd": "5",
+                    "price_in_keys": "20",
+                    "buy_order_keys": "10",
+                    "buy_order_net_usd": "47.5",
+                    "buy_order_profit_usd": "-52.5",
+                    "sell_order_keys": "12",
+                    "sell_order_net_usd": "57",
+                    "sell_order_profit_usd": "-43",
+                },
             }
             async with aiohttp.ClientSession() as session:
                 notifier = DiscordNotifier(
@@ -48,6 +59,14 @@ class DiscordNotifierTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(embed["title"], deal["item_name"])
             self.assertEqual(embed["url"], deal["listing_url"])
             self.assertIn("€83.00", [field["value"] for field in embed["fields"]])
+            self.assertIn(
+                "20.00 keys",
+                next(
+                    field["value"]
+                    for field in embed["fields"]
+                    if field["name"] == "Skinport cost / key (Mannco.store)"
+                ),
+            )
         finally:
             await server.close()
 
