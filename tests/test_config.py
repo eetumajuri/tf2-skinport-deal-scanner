@@ -21,6 +21,20 @@ class ConfigTests(unittest.TestCase):
         self.assertIsNone(config.maximum_sale_price)
         self.assertEqual(config.reference_price_field, "referencePrice")
         self.assertEqual(config.rare_collectible_terms, ())
+        self.assertIsNone(config.mannco_store_api_token)
+
+    @patch("config.load_dotenv")
+    def test_reads_mannco_store_api_token(self, _load_dotenv):
+        with patch.dict(
+            os.environ,
+            {
+                "DISCORD_WEBHOOK_URL": WEBHOOK,
+                "MANNCO_STORE_API_TOKEN": "api-token",
+            },
+            clear=True,
+        ):
+            config = Config.from_environment()
+        self.assertEqual(config.mannco_store_api_token, "api-token")
 
     @patch("config.load_dotenv")
     def test_rejects_missing_webhook_and_unknown_categories(self, _load_dotenv):

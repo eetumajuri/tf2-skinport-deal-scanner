@@ -29,6 +29,7 @@ def scanner_config(
         discord_webhook_url="https://discord.com/api/webhooks/test/token",
         database_path=":memory:",
         reference_price_field="referencePrice",
+        mannco_store_api_token=None,
     )
 
 

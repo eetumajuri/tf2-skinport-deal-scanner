@@ -17,6 +17,7 @@ from notifications.discord import (
 )
 from scanner.feed import SkinportFeed
 from scanner.processor import ListingProcessor, ScannerStats
+from scanner.profitability import MarketDataError, ProfitabilityCalculator
 
 log = logging.getLogger("tf2_skinport_scanner")
 
@@ -37,13 +38,32 @@ async def _notification_worker(
     queue: asyncio.Queue,
     store: DealStore,
     notifier: DiscordNotifier,
+    profitability: ProfitabilityCalculator,
     stats: ScannerStats,
     stop_event: asyncio.Event,
     retry_tasks: set[asyncio.Task],
 ) -> None:
     while True:
-        deal = await queue.get()
+        deal = dict(await queue.get())
         try:
+            if deal.get("profitability") is None:
+                try:
+                    estimate = await profitability.estimate(deal)
+                    deal["profitability"] = estimate
+                    try:
+                        store.save_profitability(deal["listing_id"], estimate)
+                    except sqlite3.Error:
+                        log.exception(
+                            "Could not persist profit estimate for %s.",
+                            deal["item_name"],
+                        )
+                except MarketDataError as exc:
+                    deal["profitability"] = None
+                    log.warning(
+                        "Could not estimate profit for %s: %s",
+                        deal["item_name"],
+                        exc,
+                    )
             await notifier.send(deal)
             store.mark_notified(deal["listing_id"])
             stats.notifications_sent += 1
@@ -134,6 +154,10 @@ async def _run_with_store(config: Config, store: DealStore) -> None:
     timeout = aiohttp.ClientTimeout(total=15)
     async with aiohttp.ClientSession(timeout=timeout) as session:
         notifier = DiscordNotifier(session, config.discord_webhook_url)
+        profitability = ProfitabilityCalculator(
+            session,
+            config.mannco_store_api_token,
+        )
         feed = SkinportFeed(config, processor.handle_feed_message, stats)
         feed_task = asyncio.create_task(feed.run(stop_event))
         notification_task = asyncio.create_task(
@@ -141,6 +165,7 @@ async def _run_with_store(config: Config, store: DealStore) -> None:
                 notifications,
                 store,
                 notifier,
+                profitability,
                 stats,
                 stop_event,
                 retry_tasks,

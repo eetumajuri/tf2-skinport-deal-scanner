@@ -51,6 +51,7 @@ class Config:
     discord_webhook_url: str
     database_path: str
     reference_price_field: str
+    mannco_store_api_token: str | None
 
     @classmethod
     def from_environment(cls) -> "Config":
@@ -109,6 +110,7 @@ class Config:
         currency = os.getenv("CURRENCY", "EUR").strip().upper()
         locale = os.getenv("LOCALE", "en").strip().lower()
         database_path = os.getenv("DATABASE_PATH", "data/deals.sqlite3").strip()
+        mannco_store_api_token = os.getenv("MANNCO_STORE_API_TOKEN", "").strip()
         if not currency or not locale or not database_path:
             raise ConfigError("CURRENCY, LOCALE, and DATABASE_PATH must not be empty.")
         if currency not in SUPPORTED_CURRENCIES:
@@ -128,6 +130,7 @@ class Config:
             discord_webhook_url=webhook,
             database_path=database_path,
             reference_price_field=reference_price_field,
+            mannco_store_api_token=mannco_store_api_token or None,
         )
 
 
