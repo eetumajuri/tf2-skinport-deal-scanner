@@ -44,6 +44,7 @@ class Config:
     currency: str
     locale: str
     minimum_discount: Decimal
+    minimum_net_profit_usd: Decimal
     minimum_sale_price: Decimal | None
     maximum_sale_price: Decimal | None
     monitored_categories: tuple[str, ...]
@@ -67,6 +68,9 @@ class Config:
             raise ConfigError("MIN_DISCOUNT_PERCENT must be a number.") from exc
         if not minimum_discount.is_finite() or not 0 <= minimum_discount <= 100:
             raise ConfigError("MIN_DISCOUNT_PERCENT must be between 0 and 100.")
+        minimum_net_profit_usd = _read_decimal("MIN_NET_PROFIT_USD", "0")
+        if minimum_net_profit_usd < 0:
+            raise ConfigError("MIN_NET_PROFIT_USD must be non-negative.")
         minimum_sale_price = _read_optional_decimal("MIN_SALE_PRICE")
         maximum_sale_price = _read_optional_decimal("MAX_SALE_PRICE")
         if (
@@ -123,6 +127,7 @@ class Config:
             currency=currency,
             locale=locale,
             minimum_discount=minimum_discount,
+            minimum_net_profit_usd=minimum_net_profit_usd,
             minimum_sale_price=minimum_sale_price,
             maximum_sale_price=maximum_sale_price,
             monitored_categories=categories,
@@ -151,6 +156,16 @@ def _read_optional_decimal(name: str) -> Decimal | None:
         raise ConfigError(f"{name} must be a number.") from exc
     if not number.is_finite() or number < 0:
         raise ConfigError(f"{name} must be a non-negative number.")
+    return number
+
+
+def _read_decimal(name: str, default: str) -> Decimal:
+    try:
+        number = Decimal(os.getenv(name, default))
+    except InvalidOperation as exc:
+        raise ConfigError(f"{name} must be a number.") from exc
+    if not number.is_finite():
+        raise ConfigError(f"{name} must be a finite number.")
     return number
 
 

@@ -22,6 +22,7 @@ def scanner_config(
         currency="EUR",
         locale="en",
         minimum_discount=Decimal("17"),
+        minimum_net_profit_usd=Decimal("0"),
         minimum_sale_price=minimum_sale_price,
         maximum_sale_price=maximum_sale_price,
         monitored_categories=("australium_weapons", "strange_weapons"),

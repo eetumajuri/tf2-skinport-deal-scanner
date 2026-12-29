@@ -17,6 +17,7 @@ class ConfigTests(unittest.TestCase):
 
         self.assertEqual(config.app_id, 440)
         self.assertEqual(str(config.minimum_discount), "17")
+        self.assertEqual(str(config.minimum_net_profit_usd), "0")
         self.assertIsNone(config.minimum_sale_price)
         self.assertIsNone(config.maximum_sale_price)
         self.assertEqual(config.reference_price_field, "referencePrice")
@@ -35,6 +36,30 @@ class ConfigTests(unittest.TestCase):
         ):
             config = Config.from_environment()
         self.assertEqual(config.mannco_store_api_token, "api-token")
+
+    @patch("config.load_dotenv")
+    def test_reads_and_validates_minimum_net_profit(self, _load_dotenv):
+        with patch.dict(
+            os.environ,
+            {
+                "DISCORD_WEBHOOK_URL": WEBHOOK,
+                "MIN_NET_PROFIT_USD": "2.50",
+            },
+            clear=True,
+        ):
+            config = Config.from_environment()
+        self.assertEqual(config.minimum_net_profit_usd, Decimal("2.50"))
+
+        with patch.dict(
+            os.environ,
+            {
+                "DISCORD_WEBHOOK_URL": WEBHOOK,
+                "MIN_NET_PROFIT_USD": "-0.01",
+            },
+            clear=True,
+        ):
+            with self.assertRaises(ConfigError):
+                Config.from_environment()
 
     @patch("config.load_dotenv")
     def test_rejects_missing_webhook_and_unknown_categories(self, _load_dotenv):

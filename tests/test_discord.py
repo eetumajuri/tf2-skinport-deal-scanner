@@ -45,6 +45,16 @@ class DiscordNotifierTests(unittest.IsolatedAsyncioTestCase):
                     "sell_order_keys": "12",
                     "sell_order_net_usd": "57",
                     "sell_order_profit_usd": "-43",
+                    "backpack_key_buy_metal": "67.33",
+                    "backpack_key_sell_metal": "68.11",
+                    "backpack_key_average_metal": "67.72",
+                    "backpack_buyout_metal": "707.355",
+                    "backpack_sell_order_metal": "817.32",
+                    "average_order_keys": "11",
+                    "average_order_net_usd": "52.25",
+                    "average_order_profit_usd": "-47.75",
+                    "profit_target_usd": "1",
+                    "profit_target_met": "False",
                 },
             }
             async with aiohttp.ClientSession() as session:
@@ -66,6 +76,16 @@ class DiscordNotifierTests(unittest.IsolatedAsyncioTestCase):
                     for field in embed["fields"]
                     if field["name"] == "Skinport cost / key (Mannco.store)"
                 ),
+            )
+            fields = {field["name"]: field["value"] for field in embed["fields"]}
+            self.assertIn("Buy 67.33 ref", fields["Backpack.tf key price"])
+            self.assertEqual(
+                fields["Skinport listing"],
+                "[Open this exact item](https://skinport.com/item/strange-australium-black-box)",
+            )
+            self.assertIn(
+                "$1.00: not met",
+                fields["Bot buyout profit target (info only)"],
             )
         finally:
             await server.close()
