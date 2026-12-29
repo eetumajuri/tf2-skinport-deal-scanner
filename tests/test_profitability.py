@@ -30,6 +30,7 @@ class ProfitabilityTests(unittest.IsolatedAsyncioTestCase):
                         "buy": {"keys": 0, "metal": 67.33},
                         "sell": {"keys": 0, "metal": 68.11},
                         "time": 1700000000,
+                        "source": "bptf",
                     }
                 )
             return web.json_response(
@@ -38,6 +39,7 @@ class ProfitabilityTests(unittest.IsolatedAsyncioTestCase):
                     "buy": {"keys": 10, "metal": 34.055},
                     "sell": {"keys": 12, "metal": 0},
                     "time": 1700000000,
+                    "source": "bptf",
                 }
             )
 
@@ -91,6 +93,14 @@ class ProfitabilityTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(estimate["sell_order_keys"], "12")
             self.assertEqual(estimate["sell_order_net_usd"], "57.00")
             self.assertEqual(estimate["sell_order_profit_usd"], "-43.00")
+            self.assertEqual(estimate["backpack_key_buy_metal"], "67.33")
+            self.assertEqual(estimate["backpack_key_sell_metal"], "68.11")
+            self.assertEqual(estimate["backpack_key_average_metal"], "67.72")
+            self.assertEqual(estimate["backpack_buyout_metal"], "707.355")
+            self.assertEqual(estimate["backpack_sell_order_metal"], "817.32")
+            self.assertEqual(estimate["average_order_keys"], "11.25")
+            self.assertEqual(estimate["average_order_net_usd"], "53.4375")
+            self.assertEqual(estimate["average_order_profit_usd"], "-46.5625")
         finally:
             await server.close()
 

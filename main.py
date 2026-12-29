@@ -5,6 +5,7 @@ import logging
 import signal
 import sqlite3
 from collections.abc import Mapping
+from decimal import Decimal
 
 import aiohttp
 
@@ -39,6 +40,7 @@ async def _notification_worker(
     store: DealStore,
     notifier: DiscordNotifier,
     profitability: ProfitabilityCalculator,
+    minimum_net_profit_usd: Decimal,
     stats: ScannerStats,
     stop_event: asyncio.Event,
     retry_tasks: set[asyncio.Task],
@@ -49,6 +51,12 @@ async def _notification_worker(
             if deal.get("profitability") is None:
                 try:
                     estimate = await profitability.estimate(deal)
+                    estimate["profit_target_usd"] = str(minimum_net_profit_usd)
+                    buyout_profit = estimate.get("buy_order_profit_usd")
+                    estimate["profit_target_met"] = str(
+                        buyout_profit is not None
+                        and Decimal(buyout_profit) >= minimum_net_profit_usd
+                    )
                     deal["profitability"] = estimate
                     try:
                         store.save_profitability(deal["listing_id"], estimate)
@@ -166,6 +174,7 @@ async def _run_with_store(config: Config, store: DealStore) -> None:
                 store,
                 notifier,
                 profitability,
+                config.minimum_net_profit_usd,
                 stats,
                 stop_event,
                 retry_tasks,

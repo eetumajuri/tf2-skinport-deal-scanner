@@ -113,6 +113,15 @@ def _embed_payload(deal: Mapping) -> dict:
                 "inline": False,
             }
         )
+    listing_url = deal.get("listing_url")
+    if isinstance(listing_url, str):
+        fields.append(
+            {
+                "name": "Skinport listing",
+                "value": f"[Open this exact item]({listing_url})",
+                "inline": False,
+            }
+        )
     embed = {
         "title": str(deal.get("item_name", "TF2 listing"))[:256],
         "description": (
@@ -157,9 +166,36 @@ def _profitability_fields(profitability: Mapping) -> list[dict]:
             "inline": False,
         }
     ]
+    key_buy = _metal(profitability.get("backpack_key_buy_metal"))
+    key_sell = _metal(profitability.get("backpack_key_sell_metal"))
+    if key_buy is not None and key_sell is not None:
+        key_average = _metal(profitability.get("backpack_key_average_metal"))
+        fields.append(
+            {
+                "name": "Backpack.tf key price",
+                "value": (
+                    f"Buy {key_buy} ref · sell {key_sell} ref · "
+                    f"average {key_average} ref per key"
+                ),
+                "inline": False,
+            }
+        )
+    for metric, label in (
+        ("backpack_buyout_metal", "Backpack.tf item buyout"),
+        ("backpack_sell_order_metal", "Backpack.tf item sell order"),
+    ):
+        metal = _metal(profitability.get(metric))
+        if metal is not None:
+            fields.append(
+                {
+                    "name": label,
+                    "value": f"{metal} refined equivalent",
+                    "inline": True,
+                }
+            )
     scenarios = (
-        ("buy", "PriceDB buy price (conservative)"),
-        ("sell", "PriceDB sell price (indicative)"),
+        ("buy", "Backpack.tf bot buy (instant sale)"),
+        ("sell", "Backpack.tf sell order (indicative)"),
     )
     for side, label in scenarios:
         keys = _decimal(profitability.get(f"{side}_order_keys"))
@@ -174,7 +210,40 @@ def _profitability_fields(profitability: Mapping) -> list[dict]:
                 f"(profit/loss: {sign}{_usd(abs(profit))})"
             )
         fields.append({"name": label, "value": value, "inline": False})
+    average_keys = _decimal(profitability.get("average_order_keys"))
+    average_net = _usd(profitability.get("average_order_net_usd"))
+    average_profit = _decimal(profitability.get("average_order_profit_usd"))
+    if (
+        average_keys is not None
+        and average_net != "Unavailable"
+        and average_profit is not None
+    ):
+        sign = "+" if average_profit >= 0 else "−"
+        fields.append(
+            {
+                "name": "Buy/sell midpoint (estimate)",
+                "value": (
+                    f"{average_keys:.2f} keys → {average_net} net "
+                    f"(profit/loss: {sign}{_usd(abs(average_profit))})"
+                ),
+                "inline": False,
+            }
+        )
+    target = _usd(profitability.get("profit_target_usd"))
+    target_met = profitability.get("profit_target_met") == "True"
+    if target != "Unavailable":
+        fields.append(
+            {
+                "name": "Bot buyout profit target (info only)",
+                "value": f"{target}: {'met' if target_met else 'not met'}",
+                "inline": False,
+            }
+        )
     return fields
+
+
+def _metal(value: object) -> Decimal | None:
+    return _decimal(value)
 
 
 def _usd(value: object) -> str:

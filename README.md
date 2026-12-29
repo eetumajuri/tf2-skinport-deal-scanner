@@ -61,6 +61,12 @@ and sell-price scenario (indicative, not guaranteed to fill), after Mannco.store
 5% selling fee. The $1 withdrawal fee is intentionally excluded. Price data is
 cached briefly and saved with pending notifications; an unavailable quote does
 not suppress a deal alert.
+Alerts also show PriceDB's Backpack.tf key buy/sell values in refined metal,
+item values using both of those key rates, and the midpoint of the item's buy
+and sell estimates. The bot buy quote is treated as an instant sale; the
+midpoint is informational, not an instant-sale quote. Only PriceDB records
+whose source is Backpack.tf are used.
+The specific Skinport listing URL is included as a visible Discord link.
 
 Run the unit tests with:
 
@@ -107,6 +113,7 @@ All settings are read from `.env`:
 | `CURRENCY` | `EUR` | Feed currency |
 | `LOCALE` | `en` | Feed locale |
 | `MIN_DISCOUNT_PERCENT` | `17` | Inclusive alert threshold |
+| `MIN_NET_PROFIT_USD` | `0` | Informational target used in valuation; does not override the discount alert threshold |
 | `MIN_SALE_PRICE` | unset | Optional inclusive minimum asking price in `CURRENCY` units |
 | `MAX_SALE_PRICE` | unset | Optional inclusive maximum asking price in `CURRENCY` units |
 | `MONITORED_CATEGORIES` | all six | Comma-separated category keys |

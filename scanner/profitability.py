@@ -44,9 +44,15 @@ class ProfitabilityCalculator:
 
         item = await self._pricedb_item(str(deal["item_name"]))
         key_item = await self._pricedb_item(KEY_NAME)
-        key_metal = _price_component(key_item.get("sell"), "metal")
-        if key_metal is None or key_metal <= 0:
+        key_buy_metal = _price_component(key_item.get("buy"), "metal")
+        key_sell_metal = _price_component(key_item.get("sell"), "metal")
+        if key_sell_metal is None or key_sell_metal <= 0:
             raise MarketDataError("PriceDB has no valid Mann Co. key metal price.")
+        key_average_metal = (
+            (key_buy_metal + key_sell_metal) / Decimal(2)
+            if key_buy_metal is not None
+            else None
+        )
 
         key_price_usd = await self._mannco_key_price()
         purchase_currency = str(deal.get("currency", "")).upper()
@@ -63,18 +69,35 @@ class ProfitabilityCalculator:
             "key_price_usd": _text(key_price_usd),
             "price_in_keys": _text(purchase_price_usd / key_price_usd),
             "pricedb_time": _text(item.get("time")),
+            "backpack_key_buy_metal": _text(key_buy_metal),
+            "backpack_key_sell_metal": _text(key_sell_metal),
+            "backpack_key_average_metal": _text(key_average_metal),
             "buy_order_keys": None,
+            "backpack_buyout_metal": None,
             "buy_order_net_usd": None,
             "buy_order_profit_usd": None,
             "sell_order_keys": None,
+            "backpack_sell_order_metal": None,
             "sell_order_net_usd": None,
             "sell_order_profit_usd": None,
+            "average_order_keys": None,
+            "average_order_net_usd": None,
+            "average_order_profit_usd": None,
         }
 
         for side in ("buy", "sell"):
-            amount_in_keys = _key_equivalent(item.get(side), key_metal)
+            amount_in_keys = _key_equivalent(item.get(side), key_sell_metal)
             if amount_in_keys is None:
                 continue
+            quote = item.get(side)
+            key_rate = key_buy_metal if side == "buy" else key_sell_metal
+            metal_value = _backpack_metal_value(quote, key_rate)
+            if metal_value is not None:
+                result[
+                    "backpack_buyout_metal"
+                    if side == "buy"
+                    else "backpack_sell_order_metal"
+                ] = _text(metal_value)
             net_usd = amount_in_keys * key_price_usd * (
                 Decimal(1) - MANNCO_SELL_FEE
             )
@@ -84,6 +107,22 @@ class ProfitabilityCalculator:
                 net_usd - purchase_price_usd
             )
 
+        buy_keys = _decimal(result["buy_order_keys"])
+        sell_keys = _decimal(result["sell_order_keys"])
+        buy_net = _decimal(result["buy_order_net_usd"])
+        sell_net = _decimal(result["sell_order_net_usd"])
+        buy_profit = _decimal(result["buy_order_profit_usd"])
+        sell_profit = _decimal(result["sell_order_profit_usd"])
+        if buy_keys is not None and sell_keys is not None:
+            result["average_order_keys"] = _text(
+                (buy_keys + sell_keys) / Decimal(2)
+            )
+        if buy_net is not None and sell_net is not None:
+            average_net = (buy_net + sell_net) / Decimal(2)
+            result["average_order_net_usd"] = _text(average_net)
+            result["average_order_profit_usd"] = _text(
+                average_net - purchase_price_usd
+            )
         if all(
             result[f"{side}_order_profit_usd"] is None
             for side in ("buy", "sell")
@@ -120,6 +159,11 @@ class ProfitabilityCalculator:
         item = payload.get("item", payload) if isinstance(payload, Mapping) else None
         if not isinstance(item, Mapping):
             raise MarketDataError(f"PriceDB returned invalid prices for {item_name!r}.")
+        source = item.get("source")
+        if not isinstance(source, str) or source.casefold() != "bptf":
+            raise MarketDataError(
+                f"PriceDB has no Backpack.tf price for {item_name!r}."
+            )
         self._price_cache[cache_key] = (time.monotonic(), item)
         return item
 
@@ -205,6 +249,19 @@ def _key_equivalent(price: object, key_metal: Decimal) -> Decimal | None:
     if keys is None or metal is None or keys < 0 or metal < 0:
         return None
     return keys + metal / key_metal
+
+
+def _backpack_metal_value(
+    price: object,
+    key_metal: Decimal | None,
+) -> Decimal | None:
+    if key_metal is None or key_metal <= 0 or not isinstance(price, Mapping):
+        return None
+    keys = _price_component(price, "keys")
+    metal = _price_component(price, "metal")
+    if keys is None or metal is None:
+        return None
+    return keys * key_metal + metal
 
 
 def _price_component(price: object, name: str) -> Decimal | None:

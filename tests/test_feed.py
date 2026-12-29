@@ -14,6 +14,7 @@ class FeedTests(unittest.IsolatedAsyncioTestCase):
             currency="EUR",
             locale="en",
             minimum_discount=Decimal("17"),
+            minimum_net_profit_usd=Decimal("0"),
             minimum_sale_price=None,
             maximum_sale_price=None,
             monitored_categories=("strange_weapons",),
