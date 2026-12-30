@@ -207,6 +207,7 @@ async def _run_with_store(config: Config, store: DealStore) -> None:
         profitability = ProfitabilityCalculator(
             session,
             backpack_tf_api_key=config.backpack_tf_api_key,
+            backpack_tf_token=config.backpack_tf_token,
         )
         feed = SkinportFeed(config, processor.handle_feed_message, stats)
         feed_task = asyncio.create_task(feed.run(stop_event))

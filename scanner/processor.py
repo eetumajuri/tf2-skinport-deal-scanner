@@ -117,6 +117,9 @@ class ListingProcessor:
             ):
                 return
 
+        if "unusual_hats" in categories:
+            log.info("Raw Unusual listing: %r", dict(listing.raw))
+
         detected_at = datetime.now(timezone.utc).isoformat()
         deal = {
             "listing_id": listing.listing_id,
@@ -124,6 +127,12 @@ class ListingProcessor:
             "quality": listing.quality,
             "market_tags": _tag_names(listing.raw),
             "categories": categories,
+            "listing_texts": _tag_names(listing.raw)
+            + tuple(
+                value
+                for field in ("name", "title", "text", "family", "version", "subCategory")
+                if isinstance((value := listing.raw.get(field)), str)
+            ),
             "sale_price": str(listing.sale_price),
             "currency": listing.currency,
             "listing_url": listing.listing_url,

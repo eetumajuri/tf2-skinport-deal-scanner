@@ -54,6 +54,7 @@ class Config:
     discord_webhook_url: str
     database_path: str
     backpack_tf_api_key: str | None = None
+    backpack_tf_token: str | None = None
 
     @classmethod
     def from_environment(cls) -> "Config":
@@ -123,6 +124,7 @@ class Config:
             discord_webhook_url=webhook,
             database_path=database_path,
             backpack_tf_api_key=backpack_tf_api_key or None,
+            backpack_tf_token=os.getenv("BACKPACK_TF_TOKEN", "").strip() or None,
         )
 
 

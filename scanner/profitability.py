@@ -1,5 +1,6 @@
 """Market-price lookups and conservative key-resale estimates."""
 
+import re
 import time
 from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
@@ -28,10 +29,13 @@ class ProfitabilityCalculator:
         session: aiohttp.ClientSession,
         mannco_api_token: str | None = None,
         backpack_tf_api_key: str | None = None,
+        backpack_tf_token: str | None = None,
     ):
         self._session = session
         self._mannco_api_token = mannco_api_token
         self._backpack_tf_api_key = backpack_tf_api_key
+        self._backpack_tf_token = backpack_tf_token
+        self._snapshot_cache: dict[str, tuple[float, list]] = {}
         self._items_by_name: dict[str, str] | None = None
         self._price_cache: dict[str, tuple[float, Mapping]] = {}
         self._backpack_cache: dict[
@@ -43,6 +47,9 @@ class ProfitabilityCalculator:
 
     async def market_quote(self, deal: Mapping) -> dict[str, str | None]:
         """Return Backpack.tf order values and listing cost per buy-order key."""
+        if _is_unusual_non_warpaint(deal):
+            # Never price these without the exact effect.
+            return await self._quote_unusual(deal)
         try:
             item = await self._pricedb_item(str(deal["item_name"]))
             key_item = await self._pricedb_item(KEY_NAME)
@@ -171,6 +178,96 @@ class ProfitabilityCalculator:
                 else None
             ),
         }
+
+    async def _quote_unusual(self, deal: Mapping) -> dict[str, str | None]:
+        if not self._backpack_tf_token:
+            raise MarketDataError("Set BACKPACK_TF_TOKEN to price Unusual items.")
+        item_name = await self._unusual_market_name(deal)
+        key_orders = await self._snapshot(KEY_NAME)
+        key_buy_ref = _price_component(
+            _best_snapshot(key_orders, "buy", None), "metal"
+        )
+        if key_buy_ref is None or key_buy_ref <= 0:
+            raise MarketDataError("Backpack.tf has no valid key buy order.")
+        key_sell_ref = _price_component(
+            _best_snapshot(key_orders, "sell", None), "metal"
+        ) or key_buy_ref
+        orders = await self._snapshot(item_name)
+        quote_data = self._quote_from_pricedb(
+            {
+                "buy": _best_snapshot(orders, "buy", key_buy_ref),
+                "sell": _best_snapshot(orders, "sell", key_sell_ref),
+            },
+            {"buy": {"metal": key_buy_ref}, "sell": {"metal": key_sell_ref}},
+            deal,
+        )
+        quote_data["market_source"] = f"Backpack.tf listings: {item_name}"
+        return quote_data
+
+    async def _unusual_market_name(self, deal: Mapping) -> str:
+        """Find the one known effect for this item named in the listing."""
+        name = str(deal.get("item_name", "")).strip()
+        if name.casefold().startswith("strange "):
+            raise MarketDataError("Strange Unusual items are not supported yet.")
+        base = re.sub(r"^unusual\s+", "", name, flags=re.IGNORECASE).casefold()
+        texts = [
+            str(text).casefold() for text in deal.get("listing_texts", ()) if text
+        ]
+        catalogue = await self._catalogue()
+        effects = set()
+        for known_name, sku in catalogue.items():
+            parts = sku.split(";")
+            if (
+                len(parts) < 3
+                or parts[1] != "5"
+                or not any(re.fullmatch(r"u\d+", part) for part in parts)
+                or not known_name.endswith(f" {base}")
+            ):
+                continue
+            effect = known_name[: -len(base) - 1]
+            pattern = rf"(?<!\w){re.escape(effect)}(?!\w)"
+            if any(re.search(pattern, text) for text in texts):
+                effects.add(effect)
+        # "Flames" also matches inside "Burning Flames": keep the longer one.
+        effects = {
+            e for e in effects if not any(e != other and e in other for other in effects)
+        }
+        if len(effects) != 1:
+            raise MarketDataError(f"Could not identify the Unusual effect of {name!r}.")
+        return f"{effects.pop()} {base}".title()
+
+    async def _snapshot(self, item_name: str) -> list:
+        cached = self._snapshot_cache.get(item_name)
+        if cached is not None and time.monotonic() - cached[0] < PRICE_CACHE_SECONDS:
+            return cached[1]
+        payload = await self._get_json(
+            f"{BACKPACK_TF_BASE_URL}/api/classifieds/listings/snapshot",
+            params={
+                "token": self._backpack_tf_token,
+                "appid": "440",
+                "sku": item_name,
+            },
+        )
+        listings = payload.get("listings") if isinstance(payload, Mapping) else None
+        if not isinstance(listings, list):
+            raise MarketDataError(f"Backpack.tf has no listings for {item_name!r}.")
+        self._snapshot_cache[item_name] = (time.monotonic(), listings)
+        return listings
+
+    async def _catalogue(self) -> dict[str, str]:
+        if self._items_by_name is None:
+            payload = await self._get_json(f"{PRICEDB_BASE_URL}/api/items")
+            items = payload.get("items") if isinstance(payload, Mapping) else payload
+            if not isinstance(items, list):
+                raise MarketDataError("PriceDB returned an invalid item catalogue.")
+            self._items_by_name = {
+                name.casefold(): sku
+                for entry in items
+                if isinstance(entry, Mapping)
+                and isinstance((name := entry.get("name")), str)
+                and isinstance((sku := entry.get("sku")), str)
+            }
+        return self._items_by_name
 
     async def _backpack_search(
         self,
@@ -304,18 +401,7 @@ class ProfitabilityCalculator:
         if cached is not None and now - cached[0] < PRICE_CACHE_SECONDS:
             return cached[1]
 
-        if self._items_by_name is None:
-            payload = await self._get_json(f"{PRICEDB_BASE_URL}/api/items")
-            items = payload.get("items") if isinstance(payload, Mapping) else payload
-            if not isinstance(items, list):
-                raise MarketDataError("PriceDB returned an invalid item catalogue.")
-            self._items_by_name = {
-                name.casefold(): sku
-                for entry in items
-                if isinstance(entry, Mapping)
-                and isinstance((name := entry.get("name")), str)
-                and isinstance((sku := entry.get("sku")), str)
-            }
+        await self._catalogue()
 
         sku = self._items_by_name.get(cache_key)
         if sku is None:
@@ -410,14 +496,44 @@ class ProfitabilityCalculator:
             ) from exc
 
 
-def _key_equivalent(price: object, key_metal: Decimal) -> Decimal | None:
-    if not isinstance(price, Mapping):
+def _currencies(price: object) -> tuple[Decimal, Decimal] | None:
+    """Return (keys, metal); an omitted one is zero, but not both."""
+    if not isinstance(price, Mapping) or not ({"keys", "metal"} & set(price)):
         return None
-    keys = _price_component(price, "keys")
-    metal = _price_component(price, "metal")
+    keys = _decimal(price.get("keys", 0))
+    metal = _decimal(price.get("metal", 0))
     if keys is None or metal is None or keys < 0 or metal < 0:
         return None
-    return keys + metal / key_metal
+    return keys, metal
+
+
+def _key_equivalent(price: object, key_metal: Decimal) -> Decimal | None:
+    amounts = _currencies(price)
+    if amounts is None:
+        return None
+    return amounts[0] + amounts[1] / key_metal
+
+
+def _best_snapshot(
+    listings: list, side: str, key_metal: Decimal | None
+) -> Mapping | None:
+    """Highest buy or lowest sell currencies from a snapshot."""
+    prices = [
+        entry["currencies"]
+        for entry in listings
+        if isinstance(entry, Mapping)
+        and entry.get("intent") == side
+        and _currencies(entry.get("currencies")) is not None
+    ]
+    if not prices:
+        return None
+    # With no key rate we are pricing the key itself, which is listed in metal.
+    if key_metal is None:
+        prices = [p for p in prices if _currencies(p)[0] == 0]
+        value = lambda p: _currencies(p)[1]
+    else:
+        value = lambda p: _key_equivalent(p, key_metal)
+    return (max if side == "buy" else min)(prices, key=value, default=None)
 
 
 def _best_listing(
@@ -522,13 +638,23 @@ def _backpack_metal_value(
     price: object,
     key_metal: Decimal | None,
 ) -> Decimal | None:
-    if key_metal is None or key_metal <= 0 or not isinstance(price, Mapping):
+    amounts = _currencies(price)
+    if key_metal is None or key_metal <= 0 or amounts is None:
         return None
-    keys = _price_component(price, "keys")
-    metal = _price_component(price, "metal")
-    if keys is None or metal is None:
-        return None
-    return keys * key_metal + metal
+    return amounts[0] * key_metal + amounts[1]
+
+
+def _is_unusual_non_warpaint(deal: Mapping) -> bool:
+    name = str(deal.get("item_name", "")).casefold()
+    if "war paint" in name or any(
+        "warpaint" in str(c) for c in deal.get("categories", ())
+    ):
+        return False
+    return (
+        str(deal.get("quality", "")).casefold() == "unusual"
+        or name.startswith("unusual ")
+        or "unusual_hats" in deal.get("categories", ())
+    )
 
 
 def _price_component(price: object, name: str) -> Decimal | None:
