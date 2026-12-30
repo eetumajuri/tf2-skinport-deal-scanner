@@ -35,6 +35,52 @@ class ProfitabilityCalculator:
         self._key_price_at = 0.0
         self._usd_rates: dict[str, tuple[float, Decimal]] = {}
 
+    async def market_quote(self, deal: Mapping) -> dict[str, str | None]:
+        """Return Backpack.tf order values and listing cost per buy-order key."""
+        item = await self._pricedb_item(str(deal["item_name"]))
+        key_item = await self._pricedb_item(KEY_NAME)
+        key_buy_metal = _price_component(key_item.get("buy"), "metal")
+        key_sell_metal = _price_component(key_item.get("sell"), "metal")
+        sale_price = _decimal(deal.get("sale_price"))
+        if sale_price is None or sale_price <= 0:
+            raise MarketDataError("The listing has no valid purchase price.")
+        sale_price /= Decimal(100)
+
+        result: dict[str, str | None] = {
+            "market_source": "Backpack.tf via PriceDB",
+            "key_buy_ref": _text(key_buy_metal),
+            "key_sell_ref": _text(key_sell_metal),
+            "buy_order_keys": None,
+            "buy_order_ref": None,
+            "buy_order_price_per_key": None,
+            "sell_order_keys": None,
+            "sell_order_ref": None,
+            "sell_order_price_per_key": None,
+        }
+        for side, key_rate in (
+            ("buy", key_buy_metal),
+            ("sell", key_sell_metal),
+        ):
+            amount_in_keys = (
+                _key_equivalent(item.get(side), key_rate)
+                if key_rate is not None and key_rate > 0
+                else None
+            )
+            value_in_ref = _backpack_metal_value(item.get(side), key_rate)
+            if amount_in_keys is None or amount_in_keys <= 0:
+                continue
+            result[f"{side}_order_keys"] = _text(amount_in_keys)
+            result[f"{side}_order_ref"] = _text(value_in_ref)
+            result[f"{side}_order_price_per_key"] = _text(
+                sale_price / amount_in_keys
+            )
+
+        if result["buy_order_price_per_key"] is None:
+            raise MarketDataError(
+                "PriceDB has no valid Backpack.tf buy order for the item."
+            )
+        return result
+
     async def estimate(self, deal: Mapping) -> dict[str, str | None]:
         """Estimate USD profit using both PriceDB buy and sell prices."""
         if not self._mannco_api_token:

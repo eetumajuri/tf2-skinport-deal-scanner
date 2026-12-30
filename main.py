@@ -40,7 +40,7 @@ async def _notification_worker(
     store: DealStore,
     notifier: DiscordNotifier,
     profitability: ProfitabilityCalculator,
-    minimum_net_profit_usd: Decimal,
+    maximum_price_per_key: Decimal,
     stats: ScannerStats,
     stop_event: asyncio.Event,
     retry_tasks: set[asyncio.Task],
@@ -48,30 +48,72 @@ async def _notification_worker(
     while True:
         deal = dict(await queue.get())
         try:
-            if deal.get("profitability") is None:
+            is_persisted_pending = deal.get("notification_status") == "pending"
+            existing_quote = deal.get("profitability")
+            has_current_quote = (
+                isinstance(existing_quote, Mapping)
+                and existing_quote.get("buy_order_price_per_key") is not None
+            )
+            if not has_current_quote:
                 try:
-                    estimate = await profitability.estimate(deal)
-                    estimate["profit_target_usd"] = str(minimum_net_profit_usd)
-                    buyout_profit = estimate.get("buy_order_profit_usd")
-                    estimate["profit_target_met"] = str(
-                        buyout_profit is not None
-                        and Decimal(buyout_profit) >= minimum_net_profit_usd
-                    )
+                    estimate = await profitability.market_quote(deal)
+                    estimate["alert_limit_per_key"] = str(maximum_price_per_key)
                     deal["profitability"] = estimate
-                    try:
-                        store.save_profitability(deal["listing_id"], estimate)
-                    except sqlite3.Error:
-                        log.exception(
-                            "Could not persist profit estimate for %s.",
+                    buy_order_price_per_key = Decimal(
+                        estimate["buy_order_price_per_key"]
+                    )
+                    if buy_order_price_per_key > maximum_price_per_key:
+                        log.info(
+                            "Listing above cost-per-key threshold: %s costs "
+                            "%s %s/key (limit %s).",
                             deal["item_name"],
+                            buy_order_price_per_key,
+                            deal["currency"],
+                            maximum_price_per_key,
                         )
+                        if is_persisted_pending:
+                            store.mark_failed(
+                                deal["listing_id"],
+                                "Pending alert no longer met the cost-per-key limit.",
+                            )
+                        continue
+                    if is_persisted_pending:
+                        store.save_profitability(deal["listing_id"], estimate)
+                    else:
+                        try:
+                            reserved = store.reserve(
+                                listing_id=deal["listing_id"],
+                                item_name=deal["item_name"],
+                                categories=tuple(deal["categories"]),
+                                sale_price=deal["sale_price"],
+                                reference_price="",
+                                discount_percent="",
+                                currency=deal["currency"],
+                                listing_url=deal["listing_url"],
+                                detected_at=deal["detected_at"],
+                                profitability=estimate,
+                            )
+                        except sqlite3.Error:
+                            log.exception(
+                                "Could not persist qualifying listing %s; "
+                                "no alert was sent.",
+                                deal["listing_id"],
+                            )
+                            continue
+                        if not reserved:
+                            stats.duplicates += 1
+                            continue
+                        stats.deals_found += 1
                 except MarketDataError as exc:
                     deal["profitability"] = None
+                    if is_persisted_pending:
+                        store.mark_failed(deal["listing_id"], str(exc))
                     log.warning(
-                        "Could not estimate profit for %s: %s",
+                        "Could not value listing %s; no alert was sent: %s",
                         deal["item_name"],
                         exc,
                     )
+                    continue
             await notifier.send(deal)
             store.mark_notified(deal["listing_id"])
             stats.notifications_sent += 1
@@ -103,7 +145,7 @@ async def _notification_worker(
             retry.add_done_callback(retry_tasks.discard)
         except sqlite3.Error:
             log.exception(
-                "Discord delivered %s but its success state could not be stored.",
+                "Could not update notification state for %s.",
                 deal["item_name"],
             )
         finally:
@@ -142,7 +184,7 @@ async def run(config: Config) -> None:
 async def _run_with_store(config: Config, store: DealStore) -> None:
     notifications: asyncio.Queue = asyncio.Queue()
     stats = ScannerStats()
-    processor = ListingProcessor(config, store, notifications, stats)
+    processor = ListingProcessor(config, notifications, stats)
     stop_event = asyncio.Event()
     retry_tasks: set[asyncio.Task] = set()
 
@@ -164,7 +206,7 @@ async def _run_with_store(config: Config, store: DealStore) -> None:
         notifier = DiscordNotifier(session, config.discord_webhook_url)
         profitability = ProfitabilityCalculator(
             session,
-            config.mannco_store_api_token,
+            None,
         )
         feed = SkinportFeed(config, processor.handle_feed_message, stats)
         feed_task = asyncio.create_task(feed.run(stop_event))
@@ -174,7 +216,7 @@ async def _run_with_store(config: Config, store: DealStore) -> None:
                 store,
                 notifier,
                 profitability,
-                config.minimum_net_profit_usd,
+                config.maximum_price_per_key,
                 stats,
                 stop_event,
                 retry_tasks,
@@ -182,10 +224,11 @@ async def _run_with_store(config: Config, store: DealStore) -> None:
         )
         status_task = asyncio.create_task(_status_reporter(stats, stop_event))
 
-        log.warning(
-            "Discounts use %s. Verify this matches Skinport's displayed "
-            "reference before relying on alerts.",
-            config.reference_price_field,
+        log.info(
+            "Alerts require a Backpack.tf buy-order valuation at or below "
+            "%s %s per key.",
+            config.maximum_price_per_key,
+            config.currency,
         )
         try:
             await stop_event.wait()

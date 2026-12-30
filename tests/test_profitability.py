@@ -77,6 +77,13 @@ class ProfitabilityTests(unittest.IsolatedAsyncioTestCase):
             ):
                 async with aiohttp.ClientSession() as session:
                     calculator = ProfitabilityCalculator(session, "test-token")
+                    quote = await calculator.market_quote(
+                        {
+                            "item_name": "Strange Australium Black Box",
+                            "sale_price": "10000",
+                            "currency": "USD",
+                        }
+                    )
                     estimate = await calculator.estimate(
                         {
                             "item_name": "Strange Australium Black Box",
@@ -86,7 +93,7 @@ class ProfitabilityTests(unittest.IsolatedAsyncioTestCase):
                     )
 
             self.assertEqual(estimate["key_price_usd"], "5")
-            self.assertEqual(estimate["price_in_keys"], "2E+1")
+            self.assertEqual(estimate["price_in_keys"], "20")
             self.assertEqual(estimate["buy_order_keys"], "10.5")
             self.assertEqual(estimate["buy_order_net_usd"], "49.875")
             self.assertEqual(estimate["buy_order_profit_usd"], "-50.125")
@@ -101,6 +108,20 @@ class ProfitabilityTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(estimate["average_order_keys"], "11.25")
             self.assertEqual(estimate["average_order_net_usd"], "53.4375")
             self.assertEqual(estimate["average_order_profit_usd"], "-46.5625")
+            self.assertEqual(quote["key_buy_ref"], "67.33")
+            self.assertEqual(quote["key_sell_ref"], "68.11")
+            self.assertAlmostEqual(
+                float(quote["buy_order_keys"]),
+                10 + 34.055 / 67.33,
+            )
+            self.assertEqual(quote["buy_order_ref"], "707.355")
+            self.assertAlmostEqual(
+                float(quote["buy_order_price_per_key"]),
+                100 / (10 + 34.055 / 67.33),
+            )
+            self.assertEqual(quote["sell_order_keys"], "12")
+            self.assertEqual(quote["sell_order_ref"], "817.32")
+            self.assertEqual(quote["sell_order_price_per_key"], "8.333333333333333333333333333")
         finally:
             await server.close()
 

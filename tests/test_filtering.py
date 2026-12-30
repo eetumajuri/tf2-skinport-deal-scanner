@@ -9,7 +9,11 @@ from scanner.classifier import (
     RARE_COLLECTIBLES,
     STRANGE_WEAPONS,
     STRANGE_PROFESSIONAL_KILLSTREAK_WEAPONS,
+    STRANGE_UNUSUAL_WARPAINTS,
+    STRANGE_WARPAINTS,
+    UNUSUAL_WARPAINTS,
     UNUSUAL_HATS,
+    WARPAINTS,
     classify_listing,
 )
 from scanner.discount import (
@@ -132,6 +136,48 @@ class ClassifierTests(unittest.TestCase):
             ),
             (RARE_COLLECTIBLES,),
         )
+
+    def test_classifies_warpaints_and_each_strange_unusual_combination(self):
+        cases = (
+            (
+                {"marketHashName": "War Paint", "category": "Tool"},
+                (WARPAINTS,),
+            ),
+            (
+                {
+                    "marketHashName": "Strange War Paint",
+                    "quality": "Strange",
+                    "category": "Tool",
+                },
+                (WARPAINTS, STRANGE_WARPAINTS),
+            ),
+            (
+                {
+                    "marketHashName": "Unusual War Paint",
+                    "quality": "Unusual",
+                    "category": "Tool",
+                },
+                (WARPAINTS, UNUSUAL_WARPAINTS),
+            ),
+            (
+                {
+                    "marketHashName": "Strange Unusual War Paint",
+                    "quality": "Strange",
+                    "category": "Tool",
+                    "tags": [{"name": "Unusual", "filter_type": "effect"}],
+                },
+                (
+                    WARPAINTS,
+                    STRANGE_WARPAINTS,
+                    UNUSUAL_WARPAINTS,
+                    STRANGE_UNUSUAL_WARPAINTS,
+                ),
+            ),
+        )
+        for item, expected in cases:
+            with self.subTest(name=item["marketHashName"]):
+                matches = classify_listing({"appid": 440, **item})
+                self.assertEqual(matches, expected)
 
 
 class DiscountTests(unittest.TestCase):

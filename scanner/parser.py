@@ -17,7 +17,6 @@ class Listing:
     name: str
     currency: str
     sale_price: Any
-    reference_price: Any
     category: str
     quality: str
     listing_url: str | None
@@ -27,7 +26,6 @@ class Listing:
 def parse_listing(
     payload: object,
     app_id: int = 440,
-    reference_price_field: str = "referencePrice",
     default_currency: str = "EUR",
 ) -> Listing | None:
     if not isinstance(payload, Mapping):
@@ -65,7 +63,6 @@ def parse_listing(
         name=name.strip(),
         currency=currency.strip().upper(),
         sale_price=payload.get("salePrice"),
-        reference_price=payload.get(reference_price_field),
         category=category.strip() if isinstance(category, str) else "",
         quality=quality.strip() if isinstance(quality, str) else "",
         listing_url=_listing_url(payload.get("url")),

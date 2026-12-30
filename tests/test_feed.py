@@ -13,16 +13,13 @@ class FeedTests(unittest.IsolatedAsyncioTestCase):
             app_id=440,
             currency="EUR",
             locale="en",
-            minimum_discount=Decimal("17"),
-            minimum_net_profit_usd=Decimal("0"),
+            maximum_price_per_key=Decimal("1.55"),
             minimum_sale_price=None,
             maximum_sale_price=None,
             monitored_categories=("strange_weapons",),
             rare_collectible_terms=(),
             discord_webhook_url="https://discord.com/api/webhooks/test/token",
             database_path=":memory:",
-            reference_price_field="referencePrice",
-            mannco_store_api_token=None,
         )
         with patch("scanner.feed.socketio.AsyncClient") as client_factory:
             client = client_factory.return_value

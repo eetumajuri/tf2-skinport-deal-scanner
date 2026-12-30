@@ -29,32 +29,20 @@ class DiscordNotifierTests(unittest.IsolatedAsyncioTestCase):
             deal = {
                 "item_name": "Strange Australium Black Box",
                 "categories": ["australium_weapons", "strange_weapons"],
-                "sale_price": "8300",
-                "reference_price": "10000",
-                "discount_percent": "17",
+                "sale_price": "1575",
                 "currency": "EUR",
                 "listing_url": "https://skinport.com/item/strange-australium-black-box",
                 "detected_at": "2026-12-24T15:00:00+00:00",
                 "profitability": {
-                    "purchase_price_usd": "100",
-                    "key_price_usd": "5",
-                    "price_in_keys": "20",
-                    "buy_order_keys": "10",
-                    "buy_order_net_usd": "47.5",
-                    "buy_order_profit_usd": "-52.5",
+                    "key_buy_ref": "67.33",
+                    "key_sell_ref": "68.11",
+                    "buy_order_keys": "10.5",
+                    "buy_order_ref": "706.965",
+                    "buy_order_price_per_key": "1.5",
                     "sell_order_keys": "12",
-                    "sell_order_net_usd": "57",
-                    "sell_order_profit_usd": "-43",
-                    "backpack_key_buy_metal": "67.33",
-                    "backpack_key_sell_metal": "68.11",
-                    "backpack_key_average_metal": "67.72",
-                    "backpack_buyout_metal": "707.355",
-                    "backpack_sell_order_metal": "817.32",
-                    "average_order_keys": "11",
-                    "average_order_net_usd": "52.25",
-                    "average_order_profit_usd": "-47.75",
-                    "profit_target_usd": "1",
-                    "profit_target_met": "False",
+                    "sell_order_ref": "817.32",
+                    "sell_order_price_per_key": "1.3125",
+                    "alert_limit_per_key": "1.55",
                 },
             }
             async with aiohttp.ClientSession() as session:
@@ -68,24 +56,21 @@ class DiscordNotifierTests(unittest.IsolatedAsyncioTestCase):
             embed = requests[-1]["embeds"][0]
             self.assertEqual(embed["title"], deal["item_name"])
             self.assertEqual(embed["url"], deal["listing_url"])
-            self.assertIn("€83.00", [field["value"] for field in embed["fields"]])
-            self.assertIn(
-                "20.00 keys",
-                next(
-                    field["value"]
-                    for field in embed["fields"]
-                    if field["name"] == "Skinport cost / key (Mannco.store)"
-                ),
-            )
+            self.assertIn("€15.75", [field["value"] for field in embed["fields"]])
             fields = {field["name"]: field["value"] for field in embed["fields"]}
             self.assertIn("Buy 67.33 ref", fields["Backpack.tf key price"])
+            self.assertIn(
+                "10.50 keys (706.96 ref) · €1.50/key",
+                fields["Item buy order (Backpack.tf)"],
+            )
+            self.assertIn(
+                "€1.50/key (alert limit: €1.55/key)",
+                fields["Skinport cost per key (buy-order valuation)"],
+            )
+            self.assertNotIn("Reference price", fields)
             self.assertEqual(
                 fields["Skinport listing"],
                 "[Open this exact item](https://skinport.com/item/strange-australium-black-box)",
-            )
-            self.assertIn(
-                "$1.00: not met",
-                fields["Bot buyout profit target (info only)"],
             )
         finally:
             await server.close()

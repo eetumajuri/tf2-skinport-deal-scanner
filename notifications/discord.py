@@ -86,30 +86,23 @@ async def _retry_after(response: aiohttp.ClientResponse) -> float:
 
 def _embed_payload(deal: Mapping) -> dict:
     sale = _format_price(deal.get("sale_price"), deal.get("currency", ""))
-    reference = _format_price(
-        deal.get("reference_price"), deal.get("currency", "")
-    )
     categories = ", ".join(
         category.replace("_", " ").title()
         for category in deal.get("categories", [])
     )
-    discount = _decimal(deal.get("discount_percent"))
-    discount_text = f"{discount:.1f}%" if discount is not None else "unknown"
     detected_at = deal.get("detected_at")
     fields = [
         {"name": "Category", "value": categories or "Uncategorized", "inline": True},
         {"name": "Sale price", "value": sale, "inline": True},
-        {"name": "Reference price", "value": reference, "inline": True},
-        {"name": "Discount", "value": discount_text, "inline": True},
     ]
     profitability = deal.get("profitability")
     if isinstance(profitability, Mapping):
-        fields.extend(_profitability_fields(profitability))
+        fields.extend(_market_quote_fields(profitability, deal.get("currency", "")))
     elif profitability is None:
         fields.append(
             {
-                "name": "Key resale estimate",
-                "value": "Unavailable (market data or Mannco.store API token missing).",
+                "name": "Backpack.tf market quote",
+                "value": "Unavailable.",
                 "inline": False,
             }
         )
@@ -125,16 +118,13 @@ def _embed_payload(deal: Mapping) -> dict:
     embed = {
         "title": str(deal.get("item_name", "TF2 listing"))[:256],
         "description": (
-            "Potential deal meets the configured threshold. Verify the listing "
-            "and reference price before purchase."
+            "Potential deal is below the configured cost-per-key limit, "
+            "based on Backpack.tf order prices from PriceDB."
         ),
         "color": 0x2ECC71,
         "fields": fields,
         "footer": {
-            "text": (
-                "Profit estimates use PriceDB and Mannco.store; 5% Mannco.store "
-                "seller fee included, $1 withdrawal fee excluded. Prices can change."
-            )
+            "text": "Backpack.tf buy orders are not guaranteed to fill. Prices can change."
         },
     }
     if isinstance(deal.get("listing_url"), str):
@@ -144,111 +134,52 @@ def _embed_payload(deal: Mapping) -> dict:
     return {"username": "TF2 Skinport Scanner", "embeds": [embed]}
 
 
-def _profitability_fields(profitability: Mapping) -> list[dict]:
-    key_price = _usd(profitability.get("key_price_usd"))
-    price_in_keys = _decimal(profitability.get("price_in_keys"))
-    if key_price is None or price_in_keys is None:
-        return [
-            {
-                "name": "Key resale estimate",
-                "value": "Unavailable (market price data is incomplete).",
-                "inline": False,
-            }
-        ]
-
+def _market_quote_fields(profitability: Mapping, currency: object) -> list[dict]:
+    key_buy = _decimal(profitability.get("key_buy_ref"))
+    key_sell = _decimal(profitability.get("key_sell_ref"))
     fields = [
         {
-            "name": "Skinport cost / key (Mannco.store)",
+            "name": "Backpack.tf key price",
             "value": (
-                f"{_usd(profitability.get('purchase_price_usd'))} / {key_price} "
-                f"= {price_in_keys:.2f} keys"
+                f"Buy {key_buy} ref · sell {key_sell} ref per key"
+                if key_buy is not None and key_sell is not None
+                else "Key buy/sell quote unavailable."
             ),
             "inline": False,
         }
     ]
-    key_buy = _metal(profitability.get("backpack_key_buy_metal"))
-    key_sell = _metal(profitability.get("backpack_key_sell_metal"))
-    if key_buy is not None and key_sell is not None:
-        key_average = _metal(profitability.get("backpack_key_average_metal"))
-        fields.append(
-            {
-                "name": "Backpack.tf key price",
-                "value": (
-                    f"Buy {key_buy} ref · sell {key_sell} ref · "
-                    f"average {key_average} ref per key"
-                ),
-                "inline": False,
-            }
-        )
-    for metric, label in (
-        ("backpack_buyout_metal", "Backpack.tf item buyout"),
-        ("backpack_sell_order_metal", "Backpack.tf item sell order"),
+    for side, label in (
+        ("buy", "Item buy order (Backpack.tf)"),
+        ("sell", "Item sell order (Backpack.tf)"),
     ):
-        metal = _metal(profitability.get(metric))
-        if metal is not None:
-            fields.append(
-                {
-                    "name": label,
-                    "value": f"{metal} refined equivalent",
-                    "inline": True,
-                }
-            )
-    scenarios = (
-        ("buy", "Backpack.tf bot buy (instant sale)"),
-        ("sell", "Backpack.tf sell order (indicative)"),
-    )
-    for side, label in scenarios:
         keys = _decimal(profitability.get(f"{side}_order_keys"))
-        net = _usd(profitability.get(f"{side}_order_net_usd"))
-        profit = _decimal(profitability.get(f"{side}_order_profit_usd"))
-        if keys is None or net is None or profit is None:
-            value = "No valid PriceDB quote."
+        refs = _decimal(profitability.get(f"{side}_order_ref"))
+        price_per_key = _decimal(
+            profitability.get(f"{side}_order_price_per_key")
+        )
+        if keys is None or refs is None or price_per_key is None:
+            value = "No valid quote."
         else:
-            sign = "+" if profit >= 0 else "−"
             value = (
-                f"{keys:.2f} keys → {net} net "
-                f"(profit/loss: {sign}{_usd(abs(profit))})"
+                f"{keys:.2f} keys ({refs:.2f} ref) · "
+                f"{_format_amount(price_per_key, currency)}/key"
             )
         fields.append({"name": label, "value": value, "inline": False})
-    average_keys = _decimal(profitability.get("average_order_keys"))
-    average_net = _usd(profitability.get("average_order_net_usd"))
-    average_profit = _decimal(profitability.get("average_order_profit_usd"))
-    if (
-        average_keys is not None
-        and average_net != "Unavailable"
-        and average_profit is not None
-    ):
-        sign = "+" if average_profit >= 0 else "−"
+
+    cost = _decimal(profitability.get("buy_order_price_per_key"))
+    limit = _decimal(profitability.get("alert_limit_per_key"))
+    if cost is not None and limit is not None:
         fields.append(
             {
-                "name": "Buy/sell midpoint (estimate)",
+                "name": "Skinport cost per key (buy-order valuation)",
                 "value": (
-                    f"{average_keys:.2f} keys → {average_net} net "
-                    f"(profit/loss: {sign}{_usd(abs(average_profit))})"
+                    f"{_format_amount(cost, currency)}/key "
+                    f"(alert limit: {_format_amount(limit, currency)}/key)"
                 ),
-                "inline": False,
-            }
-        )
-    target = _usd(profitability.get("profit_target_usd"))
-    target_met = profitability.get("profit_target_met") == "True"
-    if target != "Unavailable":
-        fields.append(
-            {
-                "name": "Bot buyout profit target (info only)",
-                "value": f"{target}: {'met' if target_met else 'not met'}",
                 "inline": False,
             }
         )
     return fields
-
-
-def _metal(value: object) -> Decimal | None:
-    return _decimal(value)
-
-
-def _usd(value: object) -> str:
-    amount = _decimal(value)
-    return "Unavailable" if amount is None else f"${amount:,.2f}"
 
 
 def _format_price(value: object, currency: object) -> str:
@@ -256,6 +187,10 @@ def _format_price(value: object, currency: object) -> str:
     if amount is None:
         return "Unavailable"
     amount /= Decimal(100)
+    return _format_amount(amount, currency)
+
+
+def _format_amount(amount: Decimal, currency: object) -> str:
     currency_code = str(currency or "")
     symbols = {"EUR": "€", "USD": "$", "GBP": "£"}
     symbol = symbols.get(currency_code, f"{currency_code} ")

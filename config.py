@@ -7,7 +7,10 @@ from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
-from scanner.classifier import DEFAULT_MONITORED_CATEGORIES
+from scanner.classifier import (
+    DEFAULT_MONITORED_CATEGORIES,
+    LEGACY_DEFAULT_MONITORED_CATEGORIES,
+)
 
 SUPPORTED_CURRENCIES = frozenset(
     {
@@ -43,16 +46,13 @@ class Config:
     app_id: int
     currency: str
     locale: str
-    minimum_discount: Decimal
-    minimum_net_profit_usd: Decimal
+    maximum_price_per_key: Decimal
     minimum_sale_price: Decimal | None
     maximum_sale_price: Decimal | None
     monitored_categories: tuple[str, ...]
     rare_collectible_terms: tuple[str, ...]
     discord_webhook_url: str
     database_path: str
-    reference_price_field: str
-    mannco_store_api_token: str | None
 
     @classmethod
     def from_environment(cls) -> "Config":
@@ -62,15 +62,9 @@ class Config:
         if app_id != 440:
             raise ConfigError("APP_ID must be 440 for Team Fortress 2.")
 
-        try:
-            minimum_discount = Decimal(os.getenv("MIN_DISCOUNT_PERCENT", "17"))
-        except InvalidOperation as exc:
-            raise ConfigError("MIN_DISCOUNT_PERCENT must be a number.") from exc
-        if not minimum_discount.is_finite() or not 0 <= minimum_discount <= 100:
-            raise ConfigError("MIN_DISCOUNT_PERCENT must be between 0 and 100.")
-        minimum_net_profit_usd = _read_decimal("MIN_NET_PROFIT_USD", "0")
-        if minimum_net_profit_usd < 0:
-            raise ConfigError("MIN_NET_PROFIT_USD must be non-negative.")
+        maximum_price_per_key = _read_decimal("MAX_PRICE_PER_KEY", "1.55")
+        if maximum_price_per_key <= 0:
+            raise ConfigError("MAX_PRICE_PER_KEY must be greater than zero.")
         minimum_sale_price = _read_optional_decimal("MIN_SALE_PRICE")
         maximum_sale_price = _read_optional_decimal("MAX_SALE_PRICE")
         if (
@@ -84,6 +78,8 @@ class Config:
             "MONITORED_CATEGORIES",
             ",".join(DEFAULT_MONITORED_CATEGORIES),
         )
+        if categories == LEGACY_DEFAULT_MONITORED_CATEGORIES:
+            categories = DEFAULT_MONITORED_CATEGORIES
         if not categories:
             raise ConfigError("MONITORED_CATEGORIES must include at least one category.")
         unknown = set(categories) - set(DEFAULT_MONITORED_CATEGORIES)
@@ -96,14 +92,6 @@ class Config:
                 "Set DISCORD_WEBHOOK_URL to an HTTPS Discord webhook in .env."
             )
 
-        reference_price_field = os.getenv(
-            "REFERENCE_PRICE_FIELD", "referencePrice"
-        ).strip()
-        if reference_price_field not in {"referencePrice", "suggestedPrice"}:
-            raise ConfigError(
-                "REFERENCE_PRICE_FIELD must be referencePrice or suggestedPrice."
-            )
-
         rare_terms = tuple(
             dict.fromkeys(
                 term.strip()
@@ -114,7 +102,6 @@ class Config:
         currency = os.getenv("CURRENCY", "EUR").strip().upper()
         locale = os.getenv("LOCALE", "en").strip().lower()
         database_path = os.getenv("DATABASE_PATH", "data/deals.sqlite3").strip()
-        mannco_store_api_token = os.getenv("MANNCO_STORE_API_TOKEN", "").strip()
         if not currency or not locale or not database_path:
             raise ConfigError("CURRENCY, LOCALE, and DATABASE_PATH must not be empty.")
         if currency not in SUPPORTED_CURRENCIES:
@@ -126,16 +113,13 @@ class Config:
             app_id=app_id,
             currency=currency,
             locale=locale,
-            minimum_discount=minimum_discount,
-            minimum_net_profit_usd=minimum_net_profit_usd,
+            maximum_price_per_key=maximum_price_per_key,
             minimum_sale_price=minimum_sale_price,
             maximum_sale_price=maximum_sale_price,
             monitored_categories=categories,
             rare_collectible_terms=rare_terms,
             discord_webhook_url=webhook,
             database_path=database_path,
-            reference_price_field=reference_price_field,
-            mannco_store_api_token=mannco_store_api_token or None,
         )
 
 

@@ -5,7 +5,6 @@ from decimal import Decimal
 from pathlib import Path
 
 from config import Config
-from database.storage import DealStore
 from scanner.parser import ListingParseError, parse_listing
 from scanner.processor import ListingProcessor, ScannerStats
 
@@ -21,16 +20,13 @@ def scanner_config(
         app_id=440,
         currency="EUR",
         locale="en",
-        minimum_discount=Decimal("17"),
-        minimum_net_profit_usd=Decimal("0"),
+        maximum_price_per_key=Decimal("1.55"),
         minimum_sale_price=minimum_sale_price,
         maximum_sale_price=maximum_sale_price,
         monitored_categories=("australium_weapons", "strange_weapons"),
         rare_collectible_terms=(),
         discord_webhook_url="https://discord.com/api/webhooks/test/token",
         database_path=":memory:",
-        reference_price_field="referencePrice",
-        mannco_store_api_token=None,
     )
 
 
@@ -57,25 +53,24 @@ class ParserTests(unittest.TestCase):
 
 
 class ProcessorTests(unittest.IsolatedAsyncioTestCase):
-    async def test_uploaded_real_listing_is_not_a_discount_at_reference_price(self):
-        store = DealStore(":memory:")
+    async def test_matching_listing_is_queued_independent_of_reference_price(self):
         notifications = asyncio.Queue()
         stats = ScannerStats()
-        processor = ListingProcessor(scanner_config(), store, notifications, stats)
+        processor = ListingProcessor(scanner_config(), notifications, stats)
         capture = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 
         await processor.handle_feed_message(capture)
 
         self.assertEqual(stats.matching_items, 1)
-        self.assertEqual(stats.deals_found, 0)
-        self.assertEqual(notifications.qsize(), 0)
-        store.close()
+        self.assertEqual(notifications.qsize(), 1)
+        candidate = notifications.get_nowait()
+        self.assertNotIn("reference_price", candidate)
+        self.assertNotIn("discount_percent", candidate)
 
-    async def test_threshold_and_persistent_duplicate_suppression(self):
-        store = DealStore(":memory:")
+    async def test_matching_listing_is_queued_for_market_valuation(self):
         notifications = asyncio.Queue()
         stats = ScannerStats()
-        processor = ListingProcessor(scanner_config(), store, notifications, stats)
+        processor = ListingProcessor(scanner_config(), notifications, stats)
         listing = {
             "appid": 440,
             "productId": 777,
@@ -95,17 +90,14 @@ class ProcessorTests(unittest.IsolatedAsyncioTestCase):
             {"eventType": "listed", "sales": [listing]}
         )
 
-        self.assertEqual(stats.deals_found, 1)
-        self.assertEqual(stats.duplicates, 1)
-        self.assertEqual(notifications.qsize(), 1)
-        self.assertEqual(len(store.pending()), 1)
-        store.close()
+        self.assertEqual(stats.deals_found, 0)
+        self.assertEqual(notifications.qsize(), 2)
+        self.assertEqual(stats.duplicates, 0)
 
-    async def test_below_threshold_and_sold_events_do_not_enqueue(self):
-        store = DealStore(":memory:")
+    async def test_sold_events_do_not_enqueue_candidates(self):
         notifications = asyncio.Queue()
         stats = ScannerStats()
-        processor = ListingProcessor(scanner_config(), store, notifications, stats)
+        processor = ListingProcessor(scanner_config(), notifications, stats)
         listing = {
             "appid": 440,
             "productId": 778,
@@ -123,15 +115,13 @@ class ProcessorTests(unittest.IsolatedAsyncioTestCase):
             {"eventType": "sold", "sales": [listing]}
         )
 
-        self.assertEqual(notifications.qsize(), 0)
+        self.assertEqual(notifications.qsize(), 1)
         self.assertEqual(stats.sold_sales, 1)
-        store.close()
 
-    async def test_missing_reference_price_does_not_fall_back_to_suggested_price(self):
-        store = DealStore(":memory:")
+    async def test_missing_reference_price_does_not_prevent_market_candidate(self):
         notifications = asyncio.Queue()
         stats = ScannerStats()
-        processor = ListingProcessor(scanner_config(), store, notifications, stats)
+        processor = ListingProcessor(scanner_config(), notifications, stats)
         listing = {
             "appid": 440,
             "productId": 779,
@@ -146,19 +136,17 @@ class ProcessorTests(unittest.IsolatedAsyncioTestCase):
             {"eventType": "listed", "sales": [listing]}
         )
 
-        self.assertEqual(notifications.qsize(), 0)
+        self.assertEqual(notifications.qsize(), 1)
         self.assertEqual(stats.deals_found, 0)
-        store.close()
 
     async def test_sale_price_bounds_are_in_currency_units_and_inclusive(self):
-        store = DealStore(":memory:")
         notifications = asyncio.Queue()
         stats = ScannerStats()
         config = scanner_config(
             minimum_sale_price=Decimal("80"),
             maximum_sale_price=Decimal("83"),
         )
-        processor = ListingProcessor(config, store, notifications, stats)
+        processor = ListingProcessor(config, notifications, stats)
         listing = {
             "appid": 440,
             "productId": 780,
@@ -187,6 +175,5 @@ class ProcessorTests(unittest.IsolatedAsyncioTestCase):
             }
         )
 
-        self.assertEqual(stats.deals_found, 2)
+        self.assertEqual(stats.deals_found, 0)
         self.assertEqual(notifications.qsize(), 2)
-        store.close()

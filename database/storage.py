@@ -55,14 +55,15 @@ class DealStore:
         currency: str,
         listing_url: str | None,
         detected_at: str,
+        profitability: dict[str, str | None] | None = None,
     ) -> bool:
         cursor = self._connection.execute(
             """
             INSERT OR IGNORE INTO deals (
                 listing_id, item_name, categories_json, sale_price,
                 reference_price, discount_percent, currency, listing_url,
-                detected_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                detected_at, profitability_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 listing_id,
@@ -74,6 +75,7 @@ class DealStore:
                 currency,
                 listing_url,
                 detected_at,
+                json.dumps(profitability) if profitability is not None else None,
             ),
         )
         self._connection.commit()

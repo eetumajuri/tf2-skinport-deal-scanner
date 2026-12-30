@@ -1,15 +1,13 @@
 """Listing validation, category matching, and deal persistence."""
 
 import logging
-import sqlite3
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
 from config import Config
-from database.storage import DealStore
 from scanner.classifier import classify_listing
-from scanner.discount import discount_percentage, price_from_cents
+from scanner.discount import price_from_cents
 from scanner.parser import ListingParseError, parse_listing
 
 log = logging.getLogger(__name__)
@@ -33,12 +31,10 @@ class ListingProcessor:
     def __init__(
         self,
         config: Config,
-        store: DealStore,
         notifications: Any,
         stats: ScannerStats,
     ):
         self._config = config
-        self._store = store
         self._notifications = notifications
         self.stats = stats
 
@@ -71,7 +67,6 @@ class ListingProcessor:
             listing = parse_listing(
                 raw_listing,
                 app_id=self._config.app_id,
-                reference_price_field=self._config.reference_price_field,
                 default_currency=self._config.currency,
             )
         except ListingParseError as exc:
@@ -89,15 +84,13 @@ class ListingProcessor:
         if not categories:
             log.info(
                 "Unmatched TF2 listing: name=%r slot=%r quality=%r tags=%s "
-                "salePrice=%r %s %s=%r",
+                "salePrice=%r %s",
                 listing.name,
                 listing.category,
                 listing.quality,
                 _tag_names(listing.raw),
                 listing.sale_price,
                 listing.currency,
-                self._config.reference_price_field,
-                listing.reference_price,
             )
             return
         self.stats.matching_items += 1
@@ -124,71 +117,21 @@ class ListingProcessor:
             ):
                 return
 
-        discount = discount_percentage(listing.sale_price, listing.reference_price)
-        if discount is None:
-            log.warning(
-                "No valid reference price for listing %s; skipping alert.",
-                listing.listing_id,
-            )
-            return
-        if discount < self._config.minimum_discount:
-            log.info(
-                "Matched TF2 listing below threshold: name=%r categories=%s "
-                "salePrice=%r %s %s=%r discount=%.1f%% threshold=%.1f%%",
-                listing.name,
-                ", ".join(categories),
-                listing.sale_price,
-                listing.currency,
-                self._config.reference_price_field,
-                listing.reference_price,
-                discount,
-                self._config.minimum_discount,
-            )
-            return
-
         detected_at = datetime.now(timezone.utc).isoformat()
         deal = {
             "listing_id": listing.listing_id,
             "item_name": listing.name,
             "categories": categories,
             "sale_price": str(listing.sale_price),
-            "reference_price": str(listing.reference_price),
-            "discount_percent": str(discount),
             "currency": listing.currency,
             "listing_url": listing.listing_url,
             "detected_at": detected_at,
         }
-        try:
-            reserved = self._store.reserve(
-                listing_id=deal["listing_id"],
-                item_name=deal["item_name"],
-                categories=deal["categories"],
-                sale_price=deal["sale_price"],
-                reference_price=deal["reference_price"],
-                discount_percent=deal["discount_percent"],
-                currency=deal["currency"],
-                listing_url=deal["listing_url"],
-                detected_at=deal["detected_at"],
-            )
-        except sqlite3.Error:
-            log.exception(
-                "Could not persist qualifying listing %s; no alert was queued.",
-                listing.listing_id,
-            )
-            return
-
-        if not reserved:
-            self.stats.duplicates += 1
-            return
-
-        self.stats.deals_found += 1
         self._notifications.put_nowait(deal)
         log.info(
-            "Deal queued: %s | %s | %.1f%% below %s",
+            "Market-price candidate queued: %s | %s",
             listing.name,
             ", ".join(categories),
-            discount,
-            self._config.reference_price_field,
         )
 
 

@@ -11,6 +11,10 @@ STRANGE_PROFESSIONAL_KILLSTREAK_WEAPONS = (
     "strange_professional_killstreak_weapons"
 )
 RARE_COLLECTIBLES = "rare_collectibles"
+WARPAINTS = "warpaints"
+STRANGE_WARPAINTS = "strange_warpaints"
+UNUSUAL_WARPAINTS = "unusual_warpaints"
+STRANGE_UNUSUAL_WARPAINTS = "strange_unusual_warpaints"
 
 DEFAULT_MONITORED_CATEGORIES = (
     UNUSUAL_HATS,
@@ -19,7 +23,12 @@ DEFAULT_MONITORED_CATEGORIES = (
     PROFESSIONAL_KILLSTREAK_WEAPONS,
     STRANGE_PROFESSIONAL_KILLSTREAK_WEAPONS,
     RARE_COLLECTIBLES,
+    WARPAINTS,
+    STRANGE_WARPAINTS,
+    UNUSUAL_WARPAINTS,
+    STRANGE_UNUSUAL_WARPAINTS,
 )
+LEGACY_DEFAULT_MONITORED_CATEGORIES = DEFAULT_MONITORED_CATEGORIES[:6]
 
 _IMPLEMENTED_CATEGORIES = frozenset(DEFAULT_MONITORED_CATEGORIES)
 
@@ -108,6 +117,13 @@ def classify_listing(
     quality_is_strange = _has_quality(listing, "strange")
     quality_is_unusual = _has_quality(listing, "unusual")
     is_hat_or_cosmetic = "hat" in slot_text or "cosmetic" in slot_text
+    is_warpaint = "war paint" in normalized_text or "warpaint" in normalized_text
+    warpaint_is_strange = quality_is_strange or (
+        is_warpaint and "strange" in normalized_text
+    )
+    warpaint_is_unusual = quality_is_unusual or (
+        is_warpaint and "unusual" in normalized_text
+    )
 
     matches = []
     for category in dict.fromkeys(monitored_categories):
@@ -136,6 +152,27 @@ def classify_listing(
             term.casefold() in name.casefold()
             for term in rare_collectible_terms
             if term.strip()
+        ):
+            matches.append(category)
+        elif category == WARPAINTS and is_warpaint:
+            matches.append(category)
+        elif (
+            category == STRANGE_WARPAINTS
+            and is_warpaint
+            and warpaint_is_strange
+        ):
+            matches.append(category)
+        elif (
+            category == UNUSUAL_WARPAINTS
+            and is_warpaint
+            and warpaint_is_unusual
+        ):
+            matches.append(category)
+        elif (
+            category == STRANGE_UNUSUAL_WARPAINTS
+            and is_warpaint
+            and warpaint_is_strange
+            and warpaint_is_unusual
         ):
             matches.append(category)
     return tuple(matches)
