@@ -134,9 +134,13 @@ class ListingProcessor:
         if discount < self._config.minimum_discount:
             log.info(
                 "Matched TF2 listing below threshold: name=%r categories=%s "
-                "discount=%.1f%% threshold=%.1f%%",
+                "salePrice=%r %s %s=%r discount=%.1f%% threshold=%.1f%%",
                 listing.name,
                 ", ".join(categories),
+                listing.sale_price,
+                listing.currency,
+                self._config.reference_price_field,
+                listing.reference_price,
                 discount,
                 self._config.minimum_discount,
             )
