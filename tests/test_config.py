@@ -79,6 +79,19 @@ class ConfigTests(unittest.TestCase):
         )
 
     @patch("config.load_dotenv")
+    def test_reads_backpack_tf_api_key(self, _load_dotenv):
+        with patch.dict(
+            os.environ,
+            {
+                "DISCORD_WEBHOOK_URL": WEBHOOK,
+                "BACKPACK_TF_API_KEY": "backpack-key",
+            },
+            clear=True,
+        ):
+            config = Config.from_environment()
+        self.assertEqual(config.backpack_tf_api_key, "backpack-key")
+
+    @patch("config.load_dotenv")
     def test_upgrades_old_default_categories_to_include_warpaints(self, _load_dotenv):
         with patch.dict(
             os.environ,

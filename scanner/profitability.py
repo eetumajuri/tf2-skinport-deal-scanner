@@ -8,6 +8,7 @@ from urllib.parse import quote
 import aiohttp
 
 PRICEDB_BASE_URL = "https://pricedb.io"
+BACKPACK_TF_BASE_URL = "https://backpack.tf"
 MANNCO_BASE_URL = "https://api.mannco.store"
 FX_BASE_URL = "https://open.er-api.com/v6/latest"
 KEY_NAME = "Mann Co. Supply Crate Key"
@@ -25,20 +26,49 @@ class ProfitabilityCalculator:
     def __init__(
         self,
         session: aiohttp.ClientSession,
-        mannco_api_token: str | None,
+        mannco_api_token: str | None = None,
+        backpack_tf_api_key: str | None = None,
     ):
         self._session = session
         self._mannco_api_token = mannco_api_token
+        self._backpack_tf_api_key = backpack_tf_api_key
         self._items_by_name: dict[str, str] | None = None
         self._price_cache: dict[str, tuple[float, Mapping]] = {}
+        self._backpack_cache: dict[
+            tuple[str, str], tuple[float, Mapping]
+        ] = {}
         self._key_price_usd: Decimal | None = None
         self._key_price_at = 0.0
         self._usd_rates: dict[str, tuple[float, Decimal]] = {}
 
     async def market_quote(self, deal: Mapping) -> dict[str, str | None]:
         """Return Backpack.tf order values and listing cost per buy-order key."""
-        item = await self._pricedb_item(str(deal["item_name"]))
-        key_item = await self._pricedb_item(KEY_NAME)
+        try:
+            item = await self._pricedb_item(str(deal["item_name"]))
+            key_item = await self._pricedb_item(KEY_NAME)
+            quote = self._quote_from_pricedb(item, key_item, deal)
+            quote["market_source"] = "Backpack.tf via PriceDB"
+            return quote
+        except MarketDataError as pricedb_error:
+            if not self._backpack_tf_api_key:
+                raise MarketDataError(
+                    f"{pricedb_error} Set BACKPACK_TF_API_KEY to enable direct "
+                    "Backpack.tf buy-order fallback."
+                ) from pricedb_error
+            try:
+                return await self._quote_from_backpack_tf(deal)
+            except MarketDataError as backpack_error:
+                raise MarketDataError(
+                    f"PriceDB quote unavailable ({pricedb_error}); direct "
+                    f"Backpack.tf quote unavailable ({backpack_error})."
+                ) from backpack_error
+
+    def _quote_from_pricedb(
+        self,
+        item: Mapping,
+        key_item: Mapping,
+        deal: Mapping,
+    ) -> dict[str, str | None]:
         key_buy_metal = _price_component(key_item.get("buy"), "metal")
         key_sell_metal = _price_component(key_item.get("sell"), "metal")
         sale_price = _decimal(deal.get("sale_price"))
@@ -80,6 +110,97 @@ class ProfitabilityCalculator:
                 "PriceDB has no valid Backpack.tf buy order for the item."
             )
         return result
+
+    async def _quote_from_backpack_tf(
+        self,
+        deal: Mapping,
+    ) -> dict[str, str | None]:
+        item_query, quality = _backpack_item_query(deal)
+        key_payload = await self._backpack_search(KEY_NAME, "Unique")
+        key_buy = _best_listing(key_payload, "buy", None)
+        key_sell = _best_listing(key_payload, "sell", None)
+        key_buy_ref = _price_component(
+            key_buy.get("currencies") if key_buy else None, "metal"
+        )
+        key_sell_ref = _price_component(
+            key_sell.get("currencies") if key_sell else None, "metal"
+        )
+        if key_buy_ref is None or key_buy_ref <= 0:
+            raise MarketDataError("Backpack.tf has no valid key buy order.")
+        if key_sell_ref is None or key_sell_ref <= 0:
+            key_sell_ref = key_buy_ref
+        item_payload = await self._backpack_search(item_query, quality)
+        buy_order = _best_listing(item_payload, "buy", key_buy_ref)
+        sell_order = _best_listing(item_payload, "sell", key_sell_ref)
+        buy_keys = _key_equivalent(
+            buy_order.get("currencies") if buy_order else None, key_buy_ref
+        )
+        sell_keys = _key_equivalent(
+            sell_order.get("currencies") if sell_order else None, key_sell_ref
+        )
+        sale_price = _decimal(deal.get("sale_price"))
+        if sale_price is None or sale_price <= 0:
+            raise MarketDataError("The listing has no valid purchase price.")
+        sale_price /= Decimal(100)
+        if buy_keys is None or buy_keys <= 0:
+            raise MarketDataError(
+                f"Backpack.tf has no valid buy order for {item_query!r}."
+            )
+        return {
+            "market_source": "Backpack.tf Classifieds",
+            "key_buy_ref": _text(key_buy_ref),
+            "key_sell_ref": _text(key_sell_ref),
+            "buy_order_keys": _text(buy_keys),
+            "buy_order_ref": _text(
+                _backpack_metal_value(
+                    buy_order.get("currencies") if buy_order else None,
+                    key_buy_ref,
+                )
+            ),
+            "buy_order_price_per_key": _text(sale_price / buy_keys),
+            "sell_order_keys": _text(sell_keys),
+            "sell_order_ref": _text(
+                _backpack_metal_value(
+                    sell_order.get("currencies") if sell_order else None,
+                    key_sell_ref,
+                )
+            ),
+            "sell_order_price_per_key": (
+                _text(sale_price / sell_keys)
+                if sell_keys is not None and sell_keys > 0
+                else None
+            ),
+        }
+
+    async def _backpack_search(
+        self,
+        item_name: str,
+        quality: str,
+    ) -> Mapping:
+        cache_key = (item_name.casefold(), quality.casefold())
+        cached = self._backpack_cache.get(cache_key)
+        now = time.monotonic()
+        if cached is not None and now - cached[0] < PRICE_CACHE_SECONDS:
+            return cached[1]
+        if not self._backpack_tf_api_key:
+            raise MarketDataError("BACKPACK_TF_API_KEY is not configured.")
+        payload = await self._get_json(
+            f"{BACKPACK_TF_BASE_URL}/api/classifieds/search/v1",
+            params={
+                "key": self._backpack_tf_api_key,
+                "appid": "440",
+                "item": item_name,
+                "quality": quality,
+                "tradable": "1",
+                "craftable": "1",
+                "intent": "both",
+                "page_size": "30",
+            },
+        )
+        if not isinstance(payload, Mapping):
+            raise MarketDataError("Backpack.tf returned an invalid search response.")
+        self._backpack_cache[cache_key] = (time.monotonic(), payload)
+        return payload
 
     async def estimate(self, deal: Mapping) -> dict[str, str | None]:
         """Estimate USD profit using both PriceDB buy and sell prices."""
@@ -264,11 +385,13 @@ class ProfitabilityCalculator:
         url: str,
         *,
         headers: Mapping[str, str] | None = None,
+        params: Mapping[str, str] | None = None,
     ) -> object:
         try:
             async with self._session.get(
                 url,
                 headers=headers,
+                params=params,
                 allow_redirects=False,
             ) as response:
                 if response.status != 200:
@@ -295,6 +418,104 @@ def _key_equivalent(price: object, key_metal: Decimal) -> Decimal | None:
     if keys is None or metal is None or keys < 0 or metal < 0:
         return None
     return keys + metal / key_metal
+
+
+def _best_listing(
+    payload: Mapping,
+    side: str,
+    key_metal: Decimal | None,
+) -> Mapping | None:
+    bucket = payload.get(side)
+    listings = bucket.get("listings") if isinstance(bucket, Mapping) else bucket
+    if not isinstance(listings, list):
+        return None
+    valid = [
+        listing
+        for listing in listings
+        if isinstance(listing, Mapping)
+        and isinstance(listing.get("currencies"), Mapping)
+    ]
+    if not valid:
+        return None
+    if key_metal is None or key_metal <= 0:
+        def raw_price(listing: Mapping) -> tuple[Decimal, Decimal]:
+            currencies = listing["currencies"]
+            return (
+                _price_component(currencies, "keys") or Decimal(0),
+                _price_component(currencies, "metal") or Decimal(0),
+            )
+
+        return (max if side == "buy" else min)(valid, key=raw_price)
+    priced = [
+        (value, listing)
+        for listing in valid
+        if (
+            value := _key_equivalent(listing.get("currencies"), key_metal)
+        )
+        is not None
+    ]
+    if not priced:
+        return None
+    return (max if side == "buy" else min)(priced, key=lambda pair: pair[0])[1]
+
+
+def _backpack_item_query(deal: Mapping) -> tuple[str, str]:
+    name = str(deal.get("item_name", "")).strip()
+    quality = str(deal.get("quality", "")).strip()
+    if not quality:
+        tags = deal.get("market_tags")
+        if isinstance(tags, (list, tuple)):
+            quality = next(
+                (
+                    value
+                    for value in tags
+                    if isinstance(value, str)
+                    and value.casefold() in {"unusual", "strange"}
+                ),
+                "",
+            )
+    if quality and name.casefold().startswith(f"{quality.casefold()} "):
+        name = name[len(quality) :].strip()
+
+    categories = deal.get("categories")
+    is_warpaint = (
+        "war paint" in name.casefold()
+        or (
+            isinstance(categories, (list, tuple))
+            and any("warpaint" in str(category) for category in categories)
+        )
+    )
+    tags = deal.get("market_tags")
+    if quality.casefold() == "unusual" and is_warpaint and isinstance(
+        tags, (list, tuple)
+    ):
+        excluded = {
+            "unusual",
+            "strange",
+            "war paint",
+            "well-worn",
+            "minimal wear",
+            "field-tested",
+            "battle scarred",
+            "factory new",
+            "mercenary",
+            "commando",
+            "assassin",
+            "elite",
+        }
+        effects = [
+            tag.strip()
+            for tag in tags
+            if isinstance(tag, str)
+            and tag.strip()
+            and tag.casefold() not in excluded
+            and not tag.casefold().endswith(" collection")
+        ]
+        if effects:
+            effect = effects[-1]
+            if not name.casefold().startswith(f"{effect.casefold()} "):
+                name = f"{effect} {name}"
+    return name, quality or "Unique"
 
 
 def _backpack_metal_value(

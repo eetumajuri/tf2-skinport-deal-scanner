@@ -121,6 +121,8 @@ class ListingProcessor:
         deal = {
             "listing_id": listing.listing_id,
             "item_name": listing.name,
+            "quality": listing.quality,
+            "market_tags": _tag_names(listing.raw),
             "categories": categories,
             "sale_price": str(listing.sale_price),
             "currency": listing.currency,

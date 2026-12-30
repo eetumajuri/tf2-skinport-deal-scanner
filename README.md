@@ -57,7 +57,10 @@ For each matching listing, the notification worker looks up the exact item and
 Mann Co. Supply Crate Key in PriceDB. It compares the Skinport asking price to
 the Backpack.tf buy and sell orders expressed in keys and refined metal. The
 alert gate uses the more conservative buy-order value: listing price divided
-by the item's buy-order key value. Only listings at or below
+by the item's buy-order key value. PriceDB is tried first; when it has no exact
+item quote, the scanner falls back to Backpack.tf's Classifieds Search API using
+`BACKPACK_TF_API_KEY`. Set that key in `.env` to enable direct order lookup.
+Only listings at or below
 `MAX_PRICE_PER_KEY` (default **1.55** in the configured feed currency) generate
 notifications. The Discord embed reports the key's buy/sell ref values, both
 item order prices, the computed cost per key, and the configured limit. Missing
@@ -113,6 +116,7 @@ All settings are read from `.env`:
 | `MONITORED_CATEGORIES` | all ten | Comma-separated category keys |
 | `RARE_COLLECTIBLE_TERMS` | empty | Pipe-separated item-name terms |
 | `DISCORD_WEBHOOK_URL` | required | Discord webhook; keep private |
+| `BACKPACK_TF_API_KEY` | unset | Backpack.tf WebAPI key; required only for direct order fallback when PriceDB has no exact quote |
 | `DATABASE_PATH` | `data/deals.sqlite3` | Persistent dedupe/outbox database |
 
 Supported category keys: `unusual_hats`, `australium_weapons`,

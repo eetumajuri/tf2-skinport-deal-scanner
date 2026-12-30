@@ -2,12 +2,140 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 import unittest
+from decimal import Decimal
 from unittest.mock import patch
 
 from scanner.profitability import MarketDataError, ProfitabilityCalculator
 
 
 class ProfitabilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_falls_back_to_direct_backpack_buy_orders_when_pricedb_lacks_item(self):
+        requests = []
+
+        async def items(_request):
+            return web.json_response(
+                {
+                    "items": [
+                        {
+                            "name": "Mann Co. Supply Crate Key",
+                            "sku": "5021;6",
+                        }
+                    ]
+                }
+            )
+
+        async def item_price(_request):
+            return web.json_response(
+                {
+                    "buy": {"keys": 0, "metal": 67.33},
+                    "sell": {"keys": 0, "metal": 68.11},
+                    "source": "bptf",
+                }
+            )
+
+        async def classified_search(request):
+            requests.append(dict(request.query))
+            if request.query["item"] == "Mann Co. Supply Crate Key":
+                return web.json_response(
+                    {
+                        "buy": {
+                            "listings": [
+                                {"currencies": {"metal": 67.33}}
+                            ]
+                        },
+                        "sell": {
+                            "listings": [
+                                {"currencies": {"metal": 68.11}}
+                            ]
+                        },
+                    }
+                )
+            self.assertEqual(
+                request.query["item"],
+                "Hot Kiln and Conquer War Paint (Well-Worn)",
+            )
+            self.assertEqual(request.query["quality"], "Unusual")
+            return web.json_response(
+                {
+                    "buy": {
+                        "listings": [
+                            {
+                                "item": {
+                                    "name": "Hot Kiln and Conquer War Paint (Well-Worn)"
+                                },
+                                "currencies": {"keys": 44, "metal": 0},
+                            }
+                        ]
+                    },
+                    "sell": {
+                        "listings": [
+                            {
+                                "item": {
+                                    "name": "Hot Kiln and Conquer War Paint (Well-Worn)"
+                                },
+                                "currencies": {"keys": 56, "metal": 1.44},
+                            }
+                        ]
+                    },
+                }
+            )
+
+        app = web.Application()
+        app.router.add_get("/api/items", items)
+        app.router.add_get("/api/item/{sku:.*}", item_price)
+        app.router.add_get(
+            "/api/classifieds/search/v1",
+            classified_search,
+        )
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            with (
+                patch(
+                    "scanner.profitability.PRICEDB_BASE_URL",
+                    str(server.make_url("")),
+                ),
+                patch(
+                    "scanner.profitability.BACKPACK_TF_BASE_URL",
+                    str(server.make_url("")),
+                ),
+            ):
+                async with aiohttp.ClientSession() as session:
+                    calculator = ProfitabilityCalculator(
+                        session,
+                        backpack_tf_api_key="test-key",
+                    )
+                    quote = await calculator.market_quote(
+                        {
+                            "item_name": (
+                                "Unusual Kiln and Conquer War Paint (Well-Worn)"
+                            ),
+                            "quality": "Unusual",
+                            "market_tags": [
+                                "Well-Worn",
+                                "War Paint",
+                                "Unusual",
+                                "Mercenary",
+                                "Scream Fortress XIII Collection",
+                                "Hot",
+                            ],
+                            "categories": ["warpaints", "unusual_warpaints"],
+                            "sale_price": "6000",
+                            "currency": "EUR",
+                        }
+                    )
+            self.assertEqual(quote["market_source"], "Backpack.tf Classifieds")
+            self.assertEqual(quote["buy_order_keys"], "44")
+            self.assertEqual(quote["buy_order_ref"], "2962.52")
+            self.assertEqual(
+                quote["buy_order_price_per_key"],
+                str(Decimal(60) / Decimal(44)),
+            )
+            self.assertEqual(quote["sell_order_keys"], str(Decimal(56) + Decimal("1.44") / Decimal("68.11")))
+            self.assertEqual(requests[0]["key"], "test-key")
+        finally:
+            await server.close()
+
     async def test_calculates_key_cost_and_both_cashout_scenarios(self):
         async def items(_request):
             return web.json_response(

@@ -36,6 +36,7 @@ class DiscordNotifierTests(unittest.IsolatedAsyncioTestCase):
                 "profitability": {
                     "key_buy_ref": "67.33",
                     "key_sell_ref": "68.11",
+                    "market_source": "Backpack.tf Classifieds",
                     "buy_order_keys": "10.5",
                     "buy_order_ref": "706.965",
                     "buy_order_price_per_key": "1.5",
@@ -58,6 +59,7 @@ class DiscordNotifierTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(embed["url"], deal["listing_url"])
             self.assertIn("€15.75", [field["value"] for field in embed["fields"]])
             fields = {field["name"]: field["value"] for field in embed["fields"]}
+            self.assertEqual(fields["Market data source"], "Backpack.tf Classifieds")
             self.assertIn("Buy 67.33 ref", fields["Backpack.tf key price"])
             self.assertIn(
                 "10.50 keys (706.96 ref) · €1.50/key",

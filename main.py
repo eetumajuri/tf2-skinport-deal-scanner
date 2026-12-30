@@ -206,7 +206,7 @@ async def _run_with_store(config: Config, store: DealStore) -> None:
         notifier = DiscordNotifier(session, config.discord_webhook_url)
         profitability = ProfitabilityCalculator(
             session,
-            None,
+            backpack_tf_api_key=config.backpack_tf_api_key,
         )
         feed = SkinportFeed(config, processor.handle_feed_message, stats)
         feed_task = asyncio.create_task(feed.run(stop_event))

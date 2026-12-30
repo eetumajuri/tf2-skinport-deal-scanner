@@ -135,9 +135,15 @@ def _embed_payload(deal: Mapping) -> dict:
 
 
 def _market_quote_fields(profitability: Mapping, currency: object) -> list[dict]:
+    source = profitability.get("market_source")
     key_buy = _decimal(profitability.get("key_buy_ref"))
     key_sell = _decimal(profitability.get("key_sell_ref"))
-    fields = [
+    fields = []
+    if isinstance(source, str):
+        fields.append(
+            {"name": "Market data source", "value": source, "inline": True}
+        )
+    fields.append(
         {
             "name": "Backpack.tf key price",
             "value": (
@@ -147,7 +153,7 @@ def _market_quote_fields(profitability: Mapping, currency: object) -> list[dict]
             ),
             "inline": False,
         }
-    ]
+    )
     for side, label in (
         ("buy", "Item buy order (Backpack.tf)"),
         ("sell", "Item sell order (Backpack.tf)"),

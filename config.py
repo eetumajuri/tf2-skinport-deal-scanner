@@ -53,6 +53,7 @@ class Config:
     rare_collectible_terms: tuple[str, ...]
     discord_webhook_url: str
     database_path: str
+    backpack_tf_api_key: str | None = None
 
     @classmethod
     def from_environment(cls) -> "Config":
@@ -102,6 +103,7 @@ class Config:
         currency = os.getenv("CURRENCY", "EUR").strip().upper()
         locale = os.getenv("LOCALE", "en").strip().lower()
         database_path = os.getenv("DATABASE_PATH", "data/deals.sqlite3").strip()
+        backpack_tf_api_key = os.getenv("BACKPACK_TF_API_KEY", "").strip()
         if not currency or not locale or not database_path:
             raise ConfigError("CURRENCY, LOCALE, and DATABASE_PATH must not be empty.")
         if currency not in SUPPORTED_CURRENCIES:
@@ -120,6 +122,7 @@ class Config:
             rare_collectible_terms=rare_terms,
             discord_webhook_url=webhook,
             database_path=database_path,
+            backpack_tf_api_key=backpack_tf_api_key or None,
         )
 
 
